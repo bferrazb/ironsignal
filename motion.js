@@ -1,0 +1,390 @@
+'use strict';
+(() => {
+/*
+  Motion: a tiny 3D stick-figure engine for exercise demos.
+  Poses are joint angles in degrees; the figure is built with forward kinematics,
+  grounded on the floor, and drawn with a slowly orbiting perspective camera on a canvas.
+  Pose fields: t torso lean forward, tw torso twist, B whole-body pitch (forward +, lie on back -90),
+  hR/hL hip flexion (thigh forward), kR/kL knee flexion, haR/haL hip abduction,
+  aR/aL [shoulder flexion, abduction, elbow flexion], kb 'R' | 'L' | 'both', prop 'table' | 'chair'.
+*/
+const BODY = { thigh: 0.45, shin: 0.44, spine: 0.52, neck: 0.1, head: 0.11, upper: 0.29, fore: 0.27, shW: 0.19, hipW: 0.1, foot: 0.15 };
+const rad = d => d * Math.PI / 180;
+const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const rotF = (v, a) => { const c = Math.cos(a), s = Math.sin(a); return [v[0], v[1] * c + v[2] * s, -v[1] * s + v[2] * c]; };
+const rotY = (v, a) => { const c = Math.cos(a), s = Math.sin(a); return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]; };
+
+const STAND = { t: 0, tw: 0, B: 0, hR: 0, kR: 0, hL: 0, kL: 0, haR: 4, haL: 4, aR: [0, 8, 8], aL: [0, 8, 8] };
+
+function skeleton(p) {
+  p = { ...STAND, ...p };
+  const P = {};
+  const T = v => rotY(rotF(v, -rad(p.t)), rad(p.tw));
+  P.pelvis = [0, 0, 0];
+  P.chest = add(P.pelvis, T([0, 1, 0]), BODY.spine);
+  P.neck = add(P.chest, T([0, 1, 0]), BODY.neck);
+  P.head = add(P.neck, T([0, 1, 0]), BODY.head);
+  for (const [sd, k] of [[1, 'R'], [-1, 'L']]) {
+    const sh = add(P.chest, T([sd * BODY.shW, -0.04, 0]));
+    const [f, ab, e] = p['a' + k];
+    const down = [sd * Math.sin(rad(ab)), -Math.cos(rad(ab)), 0];
+    P['sh' + k] = sh;
+    P['el' + k] = add(sh, T(rotF(down, rad(f))), BODY.upper);
+    P['wr' + k] = add(P['el' + k], T(rotF(down, rad(f + e))), BODY.fore);
+    const hip = [sd * BODY.hipW, 0, 0], hf = rad(p['h' + k]), kf = rad(p['k' + k]), ha = rad(p['ha' + k]);
+    const ca = Math.cos(ha), sa = sd * Math.sin(ha);
+    const th = [sa, -Math.cos(hf) * ca, Math.sin(hf) * ca];
+    const s = hf - kf, shin = [sa, -Math.cos(s) * ca, Math.sin(s) * ca];
+    P['hip' + k] = hip;
+    P['kn' + k] = add(hip, th, BODY.thigh);
+    P['an' + k] = add(P['kn' + k], shin, BODY.shin);
+    P['toe' + k] = add(P['an' + k], [0, Math.sin(s) * 0.35, Math.cos(s)], BODY.foot);
+  }
+  if (p.B) for (const k in P) P[k] = rotF(P[k], -rad(p.B));
+  return P;
+}
+
+const SEGS = [['pelvis', 'chest'], ['chest', 'neck'], ['shR', 'shL'], ['hipR', 'hipL'],
+  ['shR', 'elR'], ['elR', 'wrR'], ['shL', 'elL'], ['elL', 'wrL'],
+  ['hipR', 'knR'], ['knR', 'anR'], ['anR', 'toeR'], ['hipL', 'knL'], ['knL', 'anL'], ['anL', 'toeL']];
+
+function lerpPose(a, b, u) {
+  const o = {};
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    const x = a[k] ?? STAND[k], y = b[k] ?? STAND[k];
+    if (Array.isArray(x)) o[k] = x.map((v, i) => v + (y[i] - v) * u);
+    else if (typeof x === 'number') o[k] = x + (y - x) * u;
+    else o[k] = u < 0.5 ? x : y;
+  }
+  return o;
+}
+
+/* ---- the moves ---- */
+const sq = { t: 38, hR: 100, kR: 125, hL: 100, kL: 125 };
+const hinge = { t: 72, hR: 18, kR: 32, hL: 18, kL: 32, haR: 12, haL: 12 };
+const rackR = [25, 12, 150], rackBoth = [30, 18, 135];
+const lie = { B: -90 };
+const MOTIONS = {
+  squat: { frames: [{ aR: [80, 6, 0], aL: [80, 6, 0] }, { ...sq, aR: [95, 6, 0], aL: [95, 6, 0] }], dur: 1.3 },
+  goblet: { frames: [{ aR: rackBoth, aL: rackBoth, kb: 'both' }, { ...sq, aR: rackBoth, aL: rackBoth, kb: 'both' }], dur: 1.4 },
+  offset: { frames: [{ aR: rackR, aL: [25, 35, 10], kb: 'R' }, { ...sq, aR: rackR, aL: [55, 30, 10], kb: 'R' }], dur: 1.4 },
+  swing: { frames: [{ ...hinge, aR: [52, 4, 0], aL: [0, 15, 20], kb: 'R' }, { aR: [92, 4, 0], aL: [0, 15, 20], kb: 'R' }], dur: 0.9, ease: 'swing' },
+  cleanThruster: { frames: [
+    { ...hinge, aR: [52, 4, 0], aL: [0, 15, 20], kb: 'R' }, { aR: rackR, aL: [10, 20, 20], kb: 'R' },
+    { ...sq, aR: rackR, aL: [60, 20, 10], kb: 'R' }, { aR: [178, 8, 0], aL: [10, 20, 20], kb: 'R' }], dur: 0.9 },
+  snatch: { frames: [{ ...hinge, aR: [52, 4, 0], aL: [0, 15, 20], kb: 'R' }, { aR: [100, 4, 40], aL: [0, 15, 20], kb: 'R' }, { aR: [178, 8, 0], aL: [0, 15, 20], kb: 'R' }], dur: 0.8 },
+  row: { frames: [{ t: 58, hR: 40, kR: 45, hL: 10, kL: 25, aR: [58, 4, 0], aL: [70, 25, 50], kb: 'R' },
+    { t: 58, hR: 40, kR: 45, hL: 10, kL: 25, aR: [5, 10, 95], aL: [70, 25, 50], kb: 'R' }], dur: 1.2 },
+  halo: { frames: [{ aR: [110, 25, 120], aL: [110, 25, 120], kb: 'both' }, { aR: [150, 70, 130], aL: [160, 15, 150], kb: 'both' },
+    { aR: [165, 40, 150], aL: [165, 40, 150], kb: 'both' }, { aR: [160, 15, 150], aL: [150, 70, 130], kb: 'both' }], dur: 0.8, loop: true },
+  uppercut: { frames: [{ hR: 15, kR: 25, hL: 15, kL: 25, aR: [35, 15, 135], aL: [35, 15, 135], tw: 0 },
+    { hR: 15, kR: 25, hL: 15, kL: 25, aR: [115, 8, 70], aL: [35, 15, 135], tw: -25 },
+    { hR: 15, kR: 25, hL: 15, kL: 25, aR: [35, 15, 135], aL: [35, 15, 135], tw: 0 },
+    { hR: 15, kR: 25, hL: 15, kL: 25, aR: [35, 15, 135], aL: [115, 8, 70], tw: 25 }], dur: 0.5 },
+  pullover: { frames: [{ ...lie, hR: 55, kR: 110, hL: 55, kL: 110, aR: [90, 8, 5], aL: [90, 8, 5], kb: 'both' },
+    { ...lie, hR: 55, kR: 110, hL: 55, kL: 110, aR: [168, 8, 15], aL: [168, 8, 15], kb: 'both' }], dur: 1.5 },
+  pushup: { frames: [{ B: 74, aR: [74, 14, 0], aL: [74, 14, 0], hR: 0, hL: 0 }, { B: 84, aR: [35, 22, 95], aL: [35, 22, 95] }], dur: 1.1 },
+  inclinePush: { frames: [{ B: 50, aR: [50, 14, 0], aL: [50, 14, 0], prop: 'bench' }, { B: 62, aR: [15, 22, 100], aL: [15, 22, 100], prop: 'bench' }], dur: 1.1 },
+  tableRow: { frames: [{ B: -72, aR: [72, 14, 0], aL: [72, 14, 0], prop: 'table' }, { B: -58, aR: [2, 30, 110], aL: [2, 30, 110], prop: 'table' }], dur: 1.2 },
+  lunge: { frames: [{}, { t: 5, hR: 88, kR: 90, hL: -8, kL: 78 }], dur: 1.3 },
+  splitSquat: { frames: [{ hR: 30, kR: 20, hL: -40, kL: 100, prop: 'bench' }, { t: 12, hR: 85, kR: 95, hL: -35, kL: 120, prop: 'bench' }], dur: 1.3 },
+  dip: { frames: [{ hR: 88, kR: 88, hL: 88, kL: 88, aR: [-25, 12, 0], aL: [-25, 12, 0], prop: 'chair' },
+    { hR: 110, kR: 115, hL: 110, kL: 115, aR: [-68, 12, 85], aL: [-68, 12, 85], prop: 'chair' }], dur: 1.3 },
+  deadBug: { frames: [{ ...lie, hR: 90, kR: 90, hL: 90, kL: 90, aR: [90, 8, 0], aL: [90, 8, 0] },
+    { ...lie, hR: 12, kR: 0, hL: 90, kL: 90, aR: [90, 8, 0], aL: [172, 8, 0] }, { ...lie, hR: 90, kR: 90, hL: 90, kL: 90, aR: [90, 8, 0], aL: [90, 8, 0] },
+    { ...lie, hR: 90, kR: 90, hL: 12, kL: 0, aR: [172, 8, 0], aL: [90, 8, 0] }], dur: 1.1 },
+  legRaise: { frames: [{ ...lie, hR: 10, hL: 10, aR: [8, 12, 0], aL: [8, 12, 0] }, { ...lie, hR: 88, hL: 88, aR: [8, 12, 0], aL: [8, 12, 0] }], dur: 1.5 },
+  hollow: { frames: [{ ...lie, t: 12, hR: 14, hL: 14, aR: [172, 8, 0], aL: [172, 8, 0] }, { ...lie, t: 15, hR: 17, hL: 17, aR: [168, 8, 0], aL: [168, 8, 0] }], dur: 1.6 },
+  tuckHollow: { frames: [{ ...lie, t: 15, hR: 80, kR: 95, hL: 80, kL: 95, aR: [70, 10, 0], aL: [70, 10, 0] }, { ...lie, t: 18, hR: 82, kR: 95, hL: 82, kL: 95, aR: [68, 10, 0], aL: [68, 10, 0] }], dur: 1.6 },
+  stretch: { frames: [{ t: 0, aR: [170, 10, 0], aL: [170, 10, 0] }, { t: 95, hR: 0, hL: 0, aR: [95, 5, 0], aL: [95, 5, 0] }], dur: 2.2 },
+};
+
+/* which motion, muscles and coaching cues go with an exercise name */
+const MOVES = [
+  { re: /swing/i, m: 'swing', pri: ['glutes', 'hams'], sec: ['back', 'core', 'shoulders'],
+    cues: ['Hinge at the hips: push your hips back, shins nearly vertical, flat back.', 'Hike the bell back between your legs, then snap your hips forward to float it to chest height.', 'Arms are just ropes. The power comes from the hips, not the shoulders.'],
+    avoid: 'Squatting the swing or lifting with the arms. Keep the neck neutral.' },
+  { re: /thruster|clean/i, m: 'cleanThruster', pri: ['glutes', 'quads', 'shoulders'], sec: ['hams', 'core', 'arms'],
+    cues: ['Swing the bell back, then pull it close to your body into the rack (bell resting on the forearm, wrist straight).', 'From the rack, squat down with the chest tall.', 'Drive up and use that momentum to press the bell overhead. Lock out with the biceps by your ear.'],
+    avoid: 'Letting the bell flip and bang the wrist. Skip the press if the shoulder pinches.' },
+  { re: /snatch/i, m: 'snatch', pri: ['glutes', 'hams', 'shoulders'], sec: ['back', 'core'],
+    cues: ['Start like a swing, with a strong hip snap.', 'Keep the bell close and punch your hand through at the top so it lands softly on the forearm.', 'Lock out overhead, then let it drop back into the swing.'],
+    avoid: 'Arcing the bell wide (it slams the wrist). On a sore shoulder, do swings instead.' },
+  { re: /offset/i, m: 'offset', pri: ['quads', 'glutes'], sec: ['core', 'shoulders'],
+    cues: ['Hold one bell in the rack position at the shoulder.', 'Squat down between your heels with your chest tall and fight the lean.', 'Stand up by pushing the floor away. Switch sides each set.'],
+    avoid: 'Leaning toward the bell side. Brace the core so the torso stays square.' },
+  { re: /goblet|squat(?!s? \w*hollow)/i, m: 'goblet', pri: ['quads', 'glutes'], sec: ['core', 'arms'],
+    cues: ['Hold the bell by the horns at your chest, elbows pointing down.', 'Sit down between your heels as deep as is comfortable, knees tracking over toes.', 'Drive up through the whole foot.'],
+    avoid: 'Heels lifting or knees caving inward.' },
+  { re: /row/i, m: 'row', pri: ['back'], sec: ['arms', 'core'],
+    cues: ['Hinge forward with a flat back, free hand on your knee.', 'Pull the bell to your hip, leading with the elbow.', 'Squeeze the shoulder blade back, then lower with control.'],
+    avoid: 'Twisting the torso or shrugging toward the ear.' },
+  { re: /halo/i, m: 'halo', pri: ['shoulders'], sec: ['core', 'arms'],
+    cues: ['Hold the bell upside down by the horns at chest height.', 'Circle it slowly around your head, close to the skull.', 'Keep the ribs down and alternate direction each rep.'],
+    avoid: 'Arching the lower back. Go light; this is a mobility drill.' },
+  { re: /uppercut/i, m: 'uppercut', pri: ['shoulders', 'core'], sec: ['arms', 'quads'],
+    cues: ['Athletic stance, knees soft, hands up by the chin.', 'Drop the shoulder slightly, then drive the punch upward with a turn of the hips.', 'Return to guard and alternate sides.'],
+    avoid: 'Swinging only with the arm. The power comes from the legs and hips.' },
+  { re: /pullover/i, m: 'pullover', pri: ['back', 'chest'], sec: ['core', 'arms'],
+    cues: ['Lie on your back, knees bent, holding the bell over your chest with both hands.', 'Lower it behind your head with slightly bent elbows, as far as is comfortable.', 'Pull it back over the chest, keeping the lower back pressed into the floor.'],
+    avoid: 'Going too deep on a sore shoulder. Stop where it stays pain-free.' },
+  { re: /incline push/i, m: 'inclinePush', pri: ['chest', 'arms'], sec: ['shoulders', 'core'],
+    cues: ['Hands on a bench or counter, body in one straight line.', 'Lower your chest to the edge, elbows about 45 degrees from your body.', 'Press back up without letting the hips sag.'],
+    avoid: 'Flaring the elbows straight out to the sides.' },
+  { re: /push-?up/i, m: 'pushup', pri: ['chest', 'arms'], sec: ['shoulders', 'core'],
+    cues: ['Hands under the shoulders, body in a straight line from head to heels.', 'Lower until the chest nearly touches, elbows at about 45 degrees.', 'Press the floor away and finish with the shoulder blades spread.'],
+    avoid: 'Sagging hips or a head that drops first.' },
+  { re: /table row|towel/i, m: 'tableRow', pri: ['back'], sec: ['arms', 'core'],
+    cues: ['Lie under a sturdy table, grip the edge shoulder-width apart.', 'Keep your body straight like a plank (or knees bent to make it easier).', 'Pull your chest to the table edge, then lower slowly.'],
+    avoid: 'A table that can tip. Test it first.' },
+  { re: /bulgarian|split squat|shrimp/i, m: 'splitSquat', pri: ['quads', 'glutes'], sec: ['hams', 'core'],
+    cues: ['Rear foot on a chair or bench, front foot well forward.', 'Drop the back knee straight down until the front thigh is about level.', 'Drive up through the front heel.'],
+    avoid: 'Front knee caving in. Use a wall for balance if needed.' },
+  { re: /lunge/i, m: 'lunge', pri: ['quads', 'glutes'], sec: ['hams', 'core'],
+    cues: ['Stand tall, then step forward (or back for reverse lunges).', 'Lower until both knees are at about 90 degrees, back knee just above the floor.', 'Push back to standing and alternate legs.'],
+    avoid: 'Front knee drifting past the toes and inward.' },
+  { re: /dip/i, m: 'dip', pri: ['arms', 'chest'], sec: ['shoulders'],
+    cues: ['Hands on the edge of a sturdy chair behind you, fingers forward.', 'Bend the elbows to lower straight down, elbows pointing back.', 'Stop at 90 degrees and press up.'],
+    avoid: 'Going deeper than 90 degrees. That is where shoulders get hurt.' },
+  { re: /dead bug/i, m: 'deadBug', pri: ['core'], sec: [],
+    cues: ['On your back, arms up, knees bent at 90 degrees over the hips.', 'Press the lower back into the floor.', 'Slowly extend the opposite arm and leg, then return and switch.'],
+    avoid: 'The lower back lifting off the floor. Make the range smaller if it does.' },
+  { re: /leg raise/i, m: 'legRaise', pri: ['core'], sec: ['quads'],
+    cues: ['Lie on your back, hands by your sides or under the hips.', 'Keep the legs straight and lift them to vertical.', 'Lower slowly, stopping just before the lower back arches.'],
+    avoid: 'Dropping the legs fast. The slow lower is the work.' },
+  { re: /tuck hollow|single-leg hollow/i, m: 'tuckHollow', pri: ['core'], sec: [],
+    cues: ['On your back, press the lower back into the floor.', 'Lift shoulders and knees slightly, knees tucked toward the chest.', 'Breathe steadily and hold the shape.'],
+    avoid: 'Holding your breath or letting the back arch.' },
+  { re: /hollow/i, m: 'hollow', pri: ['core'], sec: ['quads', 'shoulders'],
+    cues: ['On your back, lower back glued to the floor.', 'Lift shoulders and straight legs just off the floor, arms overhead.', 'Make a shallow banana shape and hold. Bend the knees if the back lifts.'],
+    avoid: 'Lifting the legs too high (too easy) or letting the back arch (too hard).' },
+  { re: /squat/i, m: 'squat', pri: ['quads', 'glutes'], sec: ['core'],
+    cues: ['Feet shoulder-width apart, toes slightly out.', 'Sit down and back, chest tall, arms forward for balance.', 'Stand up by pushing through the whole foot.'],
+    avoid: 'Heels lifting or knees caving in.' },
+  { re: /stretch|hamstring|hips|legs|upper body|mobility/i, m: 'stretch', pri: ['hams'], sec: ['back', 'shoulders'],
+    cues: ['Move slowly into each stretch until you feel tension, not pain.', 'Hold each position 30 to 60 seconds and breathe out to relax into it.', 'Focus on hips and hamstrings after training.'],
+    avoid: 'Bouncing or forcing a stretch.' },
+];
+const SIDE = new Set(['pushup', 'inclinePush', 'tableRow', 'pullover', 'deadBug', 'legRaise', 'hollow', 'tuckHollow', 'dip', 'splitSquat'].map(k => MOTIONS[k]));
+function moveFor(name) { return MOVES.find(m => m.re.test(name)) || null; }
+function hotGroups(mv) {
+  const g = new Set();
+  for (const m of mv.pri) { if (/quads|glutes|hams|calves/.test(m)) g.add('legs'); if (/arms|chest|shoulders/.test(m)) g.add('arms'); if (/core|back/.test(m)) g.add('torso'); }
+  return [...g];
+}
+
+/* ---- renderer ---- */
+function poseAt(motion, time) {
+  const f = motion.frames, n = f.length, d = motion.dur;
+  if (n === 1) return f[0];
+  const segs = n === 2 ? 2 : n; // 2 frames: there and back; more: cycle
+  const total = segs * d, tt = ((time % total) + total) % total;
+  const i = Math.floor(tt / d), u = (tt - i * d) / d;
+  const a = f[i % n], b = f[(i + 1) % n];
+  let e = 0.5 - 0.5 * Math.cos(Math.PI * u);
+  if (motion.ease === 'swing') e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
+  return lerpPose(a, b, e);
+}
+
+function drawFigure(ctx, W, H, motion, time, opts = {}) {
+  const pose = poseAt(motion, time), P = skeleton(pose);
+  const f0 = skeleton(motion.frames[0]);
+  let minY = Infinity;
+  for (const k in P) minY = Math.min(minY, P[k][1]);
+  const pts = Object.values(f0); const cx = avg(pts.map(p => p[0])), cz = avg(pts.map(p => p[2]));
+  for (const k in P) P[k] = [P[k][0] - cx, P[k][1] - minY, P[k][2] - cz];
+  const kbR = 0.085;
+  let kb = null;
+  if (pose.kb === 'R' || pose.kb === 'L') { const w = P['wr' + pose.kb], e = P['el' + pose.kb]; const d = norm(sub(w, e)); kb = add(w, d, 0.09); }
+  if (pose.kb === 'both') { const w = mid(P.wrR, P.wrL); const e = mid(P.elR, P.elL); kb = add(w, norm(sub(w, e)), 0.07); }
+
+  const side = SIDE.has(motion), base = side ? -78 : -35, amp = side ? 14 : 25;
+  const v = opts.view && opts.view.user ? opts.view : null;
+  const yaw = rad(v ? v.yaw : (opts.yaw ?? (base + amp * Math.sin(time * 0.35)))), pitch = rad(v ? v.pitch : 14), camD = 4.2;
+  const raw = q => {
+    let [x, y, z] = q;
+    [x, , z] = rotY([x, 0, z], yaw);
+    const y2 = y * Math.cos(pitch) - z * Math.sin(pitch), z2 = y * Math.sin(pitch) + z * Math.cos(pitch);
+    const s = camD / (camD + z2);
+    return { x: x * s, y: -y2 * s, z: z2, s };
+  };
+  const key = W + 'x' + H;
+  if (motion._fitKey !== key) {
+    // fit every frame of the move into the canvas, so lying and standing moves both fill it
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i <= 24; i++) {
+      const fp = skeleton(poseAt(motion, i / 24 * motion.dur * Math.max(2, motion.frames.length)));
+      let my = Infinity; for (const k in fp) my = Math.min(my, fp[k][1]);
+      for (const k in fp) for (const yw of [0, 45, 90, 135, 180, 225, 270, 315, base]) for (const pt of [rad(-5), rad(14), rad(45), rad(75)]) {
+        let [x, y, z] = [fp[k][0] - cx, fp[k][1] - my, fp[k][2] - cz];
+        [x, , z] = rotY([x, 0, z], rad(yw));
+        const y2 = y * Math.cos(pt) - z * Math.sin(pt), z2 = y * Math.sin(pt) + z * Math.cos(pt), sc = camD / (camD + z2);
+        x0 = Math.min(x0, x * sc); x1 = Math.max(x1, x * sc); y0 = Math.min(y0, -y2 * sc); y1 = Math.max(y1, -y2 * sc);
+      }
+    }
+    const S = Math.min(W * 0.86 / (x1 - x0), H * 0.82 / (y1 - y0), Math.min(W, H) * 0.62);
+    motion._fit = { S, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }; motion._fitKey = key;
+  }
+  const F = motion._fit, scale = F.S;
+  const proj = q => { const r = raw(q); return { x: W / 2 + (r.x - F.cx) * scale, y: H / 2 + (r.y - F.cy) * scale, z: r.z, s: r.s }; };
+  ctx.clearRect(0, 0, W, H);
+  // floor grid
+  ctx.save();
+  ctx.lineWidth = 1;
+  for (let i = -4; i <= 4; i++) {
+    const a = proj([i * 0.3, 0, -1.2]), b = proj([i * 0.3, 0, 1.2]), c = proj([-1.2, 0, i * 0.3]), d = proj([1.2, 0, i * 0.3]);
+    ctx.strokeStyle = `rgba(56,217,245,${0.10 - Math.abs(i) * 0.018})`;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+  }
+  ctx.restore();
+  const items = [];
+  // props
+  if (pose.prop === 'table' || motion.frames[0].prop === 'table') {
+    const f = skeleton(motion.frames[0]); let m0 = Infinity; for (const k in f) m0 = Math.min(m0, f[k][1]);
+    const h = mid(f.wrR, f.wrL)[1] - m0 + 0.03, z = mid(f.wrR, f.wrL)[2] - cz;
+    box(items, proj, [-0.45, h, z - 0.6], [0.45, h + 0.04, z + 0.05], '#3a4150');
+    for (const x of [-0.42, 0.42]) box(items, proj, [x - 0.02, 0, z - 0.56], [x + 0.02, h, z - 0.52], '#2c323d');
+  }
+  if (pose.prop === 'chair' || motion.frames[0].prop === 'chair') {
+    const f = skeleton(motion.frames[0]); let m0 = Infinity; for (const k in f) m0 = Math.min(m0, f[k][1]);
+    const h = mid(f.wrR, f.wrL)[1] - m0 - 0.01, z = mid(f.wrR, f.wrL)[2] - cz;
+    box(items, proj, [-0.25, h - 0.04, z - 0.42], [0.25, h, z + 0.02], '#3a4150');
+    box(items, proj, [-0.25, 0, z - 0.42], [-0.22, h, z - 0.39], '#2c323d'); box(items, proj, [0.22, 0, z - 0.42], [0.25, h, z - 0.39], '#2c323d');
+  }
+  if (pose.prop === 'bench' || motion.frames[0].prop === 'bench') {
+    const f = skeleton(motion.frames[0]); let m0 = Infinity; for (const k in f) m0 = Math.min(m0, f[k][1]);
+    const t = motion === MOTIONS.splitSquat ? f.toeL : mid(f.wrR, f.wrL);
+    const h = Math.max(0.1, t[1] - m0 - 0.01), z = t[2] - cz;
+    box(items, proj, [-0.3, h - 0.05, z - 0.2], [0.3, h, z + 0.2], '#3a4150');
+    box(items, proj, [-0.28, 0, z - 0.03], [-0.24, h, z + 0.03], '#2c323d'); box(items, proj, [0.24, 0, z - 0.03], [0.28, h, z + 0.03], '#2c323d');
+  }
+  // shadow
+  const sc = proj([avg(Object.values(P).map(p => p[0])), 0, avg(Object.values(P).map(p => p[2]))]);
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(sc.x, sc.y, scale * 0.28 * sc.s, scale * 0.07 * sc.s, 0, 0, Math.PI * 2); ctx.fill();
+  const hot = new Set(opts.hot || []);
+  for (const [a, b] of SEGS) {
+    const p = proj(P[a]), q = proj(P[b]);
+    const isHot = hot.has(segGroup(a, b));
+    items.push({ z: (p.z + q.z) / 2, draw: () => line(ctx, p, q, (a.includes('sh') && b.includes('sh')) || (a.includes('hip') && b.includes('hip')) ? 0.05 : 0.06, scale, isHot) });
+  }
+  const hd = proj(P.head);
+  items.push({ z: hd.z, draw: () => { ctx.fillStyle = shade(hd.z); ctx.beginPath(); ctx.arc(hd.x, hd.y, 0.085 * scale * hd.s, 0, Math.PI * 2); ctx.fill(); } });
+  for (const j of ['elR', 'elL', 'knR', 'knL', 'wrR', 'wrL', 'shR', 'shL', 'hipR', 'hipL', 'anR', 'anL']) {
+    const p = proj(P[j]);
+    items.push({ z: p.z - 0.001, draw: () => { ctx.fillStyle = '#0b0d11'; ctx.beginPath(); ctx.arc(p.x, p.y, 0.018 * scale * p.s, 0, Math.PI * 2); ctx.fill(); } });
+  }
+  if (kb) {
+    const p = proj(kb);
+    items.push({ z: p.z - 0.05, draw: () => {
+      const r = kbR * scale * p.s, g = ctx.createRadialGradient(p.x - r * 0.35, p.y - r * 0.35, r * 0.1, p.x, p.y, r);
+      g.addColorStop(0, '#9dffd6'); g.addColorStop(0.5, '#34f5a6'); g.addColorStop(1, '#0d7a52');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+    } });
+  }
+  items.sort((a, b) => b.z - a.z).forEach(i => i.draw());
+}
+function segGroup(a, b) {
+  const s = a + b;
+  if (/kn|an|toe/.test(s)) return 'legs';
+  if (/el|wr/.test(s)) return 'arms';
+  return 'torso';
+}
+function shade(z, hot) {
+  const l = Math.max(0, Math.min(1, 0.65 - z * 0.35));
+  if (hot) return `rgb(${Math.round(40 + 30 * l)},${Math.round(190 + 55 * l)},${Math.round(140 + 40 * l)})`;
+  const v = Math.round(150 + 90 * l); return `rgb(${v},${v + 4},${v + 12})`;
+}
+function line(ctx, p, q, w, scale, hot) {
+  ctx.strokeStyle = shade((p.z + q.z) / 2, hot); ctx.lineCap = 'round';
+  ctx.lineWidth = w * scale * (p.s + q.s) / 2;
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+}
+function box(items, proj, a, b, color) {
+  const [x0, y0, z0] = a, [x1, y1, z1] = b;
+  const faces = [[[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+    [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]]];
+  faces.forEach((f, i) => {
+    const ps = f.map(proj), col = i === 0 ? color : '#232832';
+    items.push({ z: avg(ps.map(p => p.z)) + 0.02, draw: () => {
+      const ctx = box.ctx; ctx.fillStyle = col; ctx.beginPath();
+      ps.forEach((p, j) => j ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fill();
+    } });
+  });
+}
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+const norm = v => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+function avg(a) { return a.reduce((x, y) => x + y, 0) / a.length; }
+
+/* Animate a figure in a canvas until the canvas leaves the page. */
+/* Remembered camera angle per move (drag to rotate, double-tap to reset). */
+const VIEW_KEY = 'ironsignal.views';
+function loadViews() { try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch (e) { return {}; } }
+function saveViews(v) { try { localStorage.setItem(VIEW_KEY, JSON.stringify(v)); } catch (e) { /* optional */ } }
+
+/* Animate a figure in a canvas until the canvas leaves the page. */
+function animateFigure(canvas, motionKey, opts = {}) {
+  const motion = MOTIONS[motionKey]; if (!motion) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const resize = () => { canvas.width = canvas.clientWidth * dpr; canvas.height = canvas.clientHeight * dpr; };
+  resize();
+  const ctx = canvas.getContext('2d');
+  const t0 = performance.now();
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const views = loadViews();
+  const view = opts.view = views[motionKey] ? { ...views[motionKey], user: true } : { user: false, yaw: SIDE.has(motion) ? -78 : -35, pitch: 14 };
+  // drag to rotate
+  canvas.style.touchAction = 'none';
+  let drag = null, lastTap = 0;
+  canvas.addEventListener('pointerdown', e => {
+    drag = { x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+    const now = Date.now();
+    if (now - lastTap < 300) { view.user = false; view.yaw = SIDE.has(motion) ? -78 : -35; view.pitch = 14; delete views[motionKey]; saveViews(views); drag = null; }
+    lastTap = now;
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    if (!drag.moved && !view.user) { const sideBase = SIDE.has(motion) ? -78 : -35, amp = SIDE.has(motion) ? 14 : 25; drag.yaw = sideBase + amp * Math.sin((performance.now() - t0) / 1000 * 0.35); }
+    drag.moved = true; view.user = true;
+    view.yaw = drag.yaw - dx * 0.6;
+    view.pitch = Math.max(-5, Math.min(75, drag.pitch + dy * 0.35));
+    canvas.closest('[data-fig]')?.classList.add('dragged');
+  });
+  const end = () => { if (drag && drag.moved) { views[motionKey] = { yaw: view.yaw, pitch: view.pitch }; saveViews(views); } drag = null; };
+  canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
+  const frame = now => {
+    if (!canvas.isConnected) return;
+    if (canvas.width !== Math.round(canvas.clientWidth * dpr)) resize();
+    box.ctx = ctx;
+    drawFigure(ctx, canvas.width, canvas.height, motion, reduce ? motion.dur * 0.999 : (now - t0) / 1000, opts);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+/* ---- muscle map ---- */
+function muscleMap(pri = [], sec = []) {
+  const c = g => pri.includes(g) ? 'var(--accent)' : sec.includes(g) ? 'rgba(56,217,245,.55)' : '#262b35';
+  const fig = (front, dx) => `
+    <g transform="translate(${dx},0)">
+      <circle cx="30" cy="9" r="7" fill="#262b35"/>
+      <rect x="26" y="15" width="8" height="5" rx="2" fill="#262b35"/>
+      <ellipse cx="15" cy="25" rx="7" ry="5" fill="${c('shoulders')}"/><ellipse cx="45" cy="25" rx="7" ry="5" fill="${c('shoulders')}"/>
+      ${front ? `<rect x="19" y="21" width="10.5" height="12" rx="3" fill="${c('chest')}"/><rect x="30.5" y="21" width="10.5" height="12" rx="3" fill="${c('chest')}"/>
+        <rect x="22" y="34" width="16" height="20" rx="4" fill="${c('core')}"/>`
+      : `<path d="M19 21h22l-2 22H21z" fill="${c('back')}"/><rect x="22" y="44" width="16" height="10" rx="3" fill="${c('back')}"/>`}
+      <rect x="6" y="30" width="7" height="17" rx="3.5" fill="${c('arms')}"/><rect x="47" y="30" width="7" height="17" rx="3.5" fill="${c('arms')}"/>
+      <rect x="5" y="48" width="6" height="15" rx="3" fill="#262b35"/><rect x="49" y="48" width="6" height="15" rx="3" fill="#262b35"/>
+      ${front ? `<rect x="20" y="55" width="20" height="7" rx="3" fill="#262b35"/>` : `<rect x="20" y="55" width="9.5" height="10" rx="4" fill="${c('glutes')}"/><rect x="30.5" y="55" width="9.5" height="10" rx="4" fill="${c('glutes')}"/>`}
+      <rect x="20" y="${front ? 63 : 66}" width="9" height="${front ? 22 : 19}" rx="4" fill="${c(front ? 'quads' : 'hams')}"/><rect x="31" y="${front ? 63 : 66}" width="9" height="${front ? 22 : 19}" rx="4" fill="${c(front ? 'quads' : 'hams')}"/>
+      <rect x="21" y="87" width="7" height="19" rx="3.5" fill="${c(front ? 'none' : 'calves')}"/><rect x="32" y="87" width="7" height="19" rx="3.5" fill="${c(front ? 'none' : 'calves')}"/>
+    </g>`;
+  return `<svg viewBox="0 0 136 110" class="mmap" role="img" aria-label="Muscles worked">${fig(true, 2)}${fig(false, 74)}</svg>`;
+}
+
+Object.assign(window, { MOTIONS, MOVES, moveFor, hotGroups, muscleMap, animateFigure, drawFigure, motionBox: box });
+})();
