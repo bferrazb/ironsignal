@@ -46,7 +46,11 @@ Not medical advice.
 
 ## Updating the app
 
-Edit the files and push. Phones pick up the new version the next time the app is opened twice. Bump the `CACHE` name in `sw.js` and `APP_VERSION` in `app.js` when you release changes.
+1. Change the files, and bump `VERSION` in `sw.js` (and `APP_VERSION` in `app.js`). The version bump is what tells phones there's an update.
+2. Upload the changed files to the repo.
+3. When someone opens the app (or comes back to it), it checks for the new version, downloads it in the background, and shows a "New version ready" banner. Tapping Update reloads the app. Their data is untouched.
+
+GitHub Pages can take a few minutes to publish a change, so the banner may not appear right away.
 
 ## Files
 

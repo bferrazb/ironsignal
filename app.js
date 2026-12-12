@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.3.1';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -1559,5 +1559,26 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id
 let lastDay = todayStr();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && todayStr() !== lastDay) { lastDay = todayStr(); ui.foodDate = lastDay; if (!ui.sheet) render(); } });
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/* ---------------- updates ---------------- */
+function showUpdateBanner(worker) {
+  if ($('#updBar')) return;
+  const b = document.createElement('div');
+  b.id = 'updBar';
+  b.innerHTML = `<span>${I.bolt}<b>New version ready</b><small>Your data stays as it is.</small></span><button class="sm primary" id="updGo">Update</button><button class="icon" id="updX" aria-label="Later">×</button>`;
+  document.body.appendChild(b);
+  $('#updGo').onclick = () => { $('#updGo').textContent = 'Updating…'; worker.postMessage('skipWaiting'); };
+  $('#updX').onclick = () => b.remove();
+}
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const watch = w => w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdateBanner(w); });
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg.waiting);
+    reg.addEventListener('updatefound', () => watch(reg.installing));
+    // check for a new version whenever the app comes back to the foreground, and every 30 minutes while open
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+  }).catch(() => {});
+}
 render();

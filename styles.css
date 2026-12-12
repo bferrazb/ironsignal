@@ -241,3 +241,10 @@ button.item.rec { width: 100%; background: none; border-radius: 0; padding: 12px
 .hbars > div { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
 .hbars i { width: 100%; border-radius: 6px 6px 3px 3px; background: var(--grad); }
 .hbars span { font-size: 9.5px; color: var(--muted); }
+
+#updBar { position: fixed; left: 12px; right: 12px; bottom: calc(84px + var(--safe-b)); z-index: 12; max-width: 536px; margin: 0 auto;
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 18px;
+  background: #15181e; border: 1px solid rgba(52, 245, 166, .4); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); animation: up .25s ease-out; }
+#updBar > span { flex: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#updBar > span svg { width: 16px; height: 16px; color: var(--accent); }
+#updBar small { color: var(--muted); font-size: 12px; width: 100%; padding-left: 24px; margin-top: -4px; }
