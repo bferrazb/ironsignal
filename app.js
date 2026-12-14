@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.4.2';
+const APP_VERSION = '0.4.4';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -56,19 +56,19 @@ function defaultTemplates() {
         { id: 'kb-upper', name: 'Uppercuts', reps: 20, side: 'each side' },
         { id: 'kb-pull', name: 'Pullover', reps: 30, side: 'two hands', shoulder: true },
       ] },
-    { id: 'kbx', name: 'Kettlebell strength', kind: 'kb', rounds: 5, heavy: true, restEx: 10, restRound: 150,
-      note: 'Low reps, heavy bell, done as a complex: move straight from one exercise to the next, then rest 2 to 3 minutes. Heavy bell unless marked light.',
+    { id: 'kbx', name: 'Kettlebell strength', kind: 'kb', rounds: 5, heavy: true, restEx: 0, restRound: 90,
+      note: 'One round = all 11 exercises back to back with no rest. Then rest 1 to 2 minutes and start the next round. Heavy bell unless marked light.',
       exercises: [
-        { id: 'x-row', name: 'Rows', reps: 5, side: 'per arm' },
-        { id: 'x-clean', name: 'Cleans', reps: 5, side: 'per arm' },
+        { id: 'x-row', name: 'Two-hand rows', reps: 5, side: 'two hands' },
+        { id: 'x-clean', name: 'Two-hand cleans', reps: 5, side: 'two hands' },
         { id: 'x-swing', name: 'Swings', reps: 10, side: 'two hands' },
         { id: 'x-goblet', name: 'Goblet squats', reps: 5 },
-        { id: 'x-thruster', name: 'Thrusters', reps: 5, side: 'per arm', light: true, optional: true, shoulder: true, note: 'Optional: only if the shoulder feels good today. Skip it otherwise.' },
+        { id: 'x-thruster', name: 'Two-hand thrusters', reps: 5, side: 'two hands', light: true, optional: true, shoulder: true, note: 'Optional: only if the shoulder feels good today. Skip it otherwise.' },
         { id: 'x-curl', name: 'Bicep curls', reps: 5, light: true },
         { id: 'x-tri', name: 'Lying tricep extensions', reps: 5, light: true },
         { id: 'x-pull', name: 'Pullovers', reps: 5, shoulder: true },
         { id: 'x-halo', name: 'Alternating halos', reps: 10, light: true, shoulder: true },
-        { id: 'x-upper', name: 'Uppercuts', reps: 10, side: 'each side', light: true, note: 'Light bell or no bell. Fast and snappy.' },
+        { id: 'x-upper', name: 'Uppercuts', reps: 10, side: 'alternating', light: true, note: 'Bell held in both hands (or no bell), alternating sides. Fast and snappy.' },
         { id: 'x-push', name: 'Push-ups', reps: 10 },
       ] },
     { id: 'cal', name: 'Calisthenics (no bar)', kind: 'cal', rounds: 3,
@@ -141,6 +141,21 @@ if (state.profile && !state.meta.creatine) {
   const usesExample = state.supplements.some(x => x.name === 'Omega-3' && x.dose === '1,300 mg');
   if (usesExample && !state.supplements.some(x => /creatine/i.test(x.name))) state.supplements.push({ id: uid(), name: 'Creatine', dose: '5 g (one scoop)', max: 1 });
   state.meta.creatine = true; save();
+}
+/* strength workout: every move two-handed */
+if (state.profile && !state.meta.kbx2h) {
+  const x = state.templates.find(t => t.id === 'kbx'), d = defaultTemplates().find(t => t.id === 'kbx');
+  if (x) for (const id of ['x-row', 'x-clean', 'x-thruster', 'x-upper']) {
+    const e = x.exercises.find(q => q.id === id), n = d.exercises.find(q => q.id === id);
+    if (e && n) Object.assign(e, { name: n.name, side: n.side, note: n.note ?? e.note });
+  }
+  state.meta.kbx2h = true; save();
+}
+/* strength workout: no rest between exercises, rest only between rounds */
+if (state.profile && !state.meta.kbxRest) {
+  const x = state.templates.find(t => t.id === 'kbx'), d = defaultTemplates().find(t => t.id === 'kbx');
+  if (x) { if (x.restEx === 10) x.restEx = 0; if (x.restRound === 150) x.restRound = 90; if (/rest 2 to 3 minutes/.test(x.note || '')) x.note = d.note; }
+  state.meta.kbxRest = true; save();
 }
 /* add the kettlebell strength workout for people who set up before it existed */
 if (state.profile && !state.meta.kbx) {
@@ -1069,7 +1084,7 @@ function sessionHtml() {
     const sets = t.exercises.length * s.rounds;
     return `${head}
     <div class="row" style="margin-top:14px;gap:14px"><div style="width:46%">${muscleMap(pri, sec)}</div>
-      <div class="grow"><div class="mid">${sets} sets</div><div class="small">${t.exercises.length} exercises × ${s.rounds} round${s.rounds > 1 ? 's' : ''}, done as a circuit with ${s.tpl.restRound ? Math.round(s.tpl.restRound / 60 * 2) / 2 + " min" : "short"} rest between rounds.</div></div></div>
+      <div class="grow"><div class="mid">${s.rounds} round${s.rounds > 1 ? 's' : ''}</div><div class="small">${t.exercises.length} exercises per round${t.restEx === 0 ? ', back to back with no rest' : ', with short rests'}. Rest ${t.restRound ? (t.restRound % 60 ? fmtNum(t.restRound / 60, 1) : t.restRound / 60) + ' min' : 'a minute'} between rounds.</div></div></div>
     <h3>The plan</h3>
     <div class="list">${t.exercises.map((e, i) => {
       const v = s.variants[e.id];
@@ -1312,6 +1327,7 @@ function sheetTemplates() {
       <div class="row"><input id="bells" value="${state.bells.join(', ')}" data-change="bells"><select style="width:80px" data-change="bellUnit"><option ${state.bellUnit === 'lb' ? 'selected' : ''}>lb</option><option ${state.bellUnit === 'kg' ? 'selected' : ''}>kg</option></select></div></div>
     ${state.templates.map((t, ti) => `<div class="card">
       <div class="row"><input class="grow" value="${esc(t.name)}" data-change="tpName" data-t="${ti}">
+        ${t.kind === 'kb' || t.kind === 'cal' ? `<select style="width:120px" data-change="tpRest" data-t="${ti}" aria-label="Rest between rounds">${[30, 45, 60, 90, 120, 150, 180].map(v => `<option value="${v}" ${(t.restRound ?? 60) === v ? 'selected' : ''}>${v < 60 ? v + ' s' : (v / 60) + ' min'} rest</option>`).join('')}</select>` : ''}
         ${t.kind === 'kb' || t.kind === 'cal' ? `<select style="width:110px" data-change="tpRounds" data-t="${ti}">${[1, 2, 3, 4, 5].map(n => `<option ${t.rounds === n ? 'selected' : ''} value="${n}">${n} rounds</option>`).join('')}</select>` : ''}</div>
       ${t.exercises.map((e, ei) => `<div class="ex">
         ${e.ladder ? `<select data-change="exLevel" data-t="${ti}" data-e="${ei}">${e.ladder.map((n, li) => `<option value="${li}" ${exLevel(e) === li ? 'selected' : ''}>Level ${li + 1}: ${esc(n)}</option>`).join('')}</select>`
@@ -1605,6 +1621,7 @@ const CHG = {
   bells(el) { const b = el.value.split(/[,\s]+/).map(num).filter(n => n > 0).sort((a, b) => a - b); if (b.length) { state.bells = [...new Set(b)]; if (!state.bells.includes(state.currentBell)) state.currentBell = state.bells[0]; save(); } },
   bellUnit(el) { state.bellUnit = el.value; save(); },
   tpName(el) { state.templates[+el.dataset.t].name = el.value.trim() || 'Workout'; save(); },
+  tpRest(el) { state.templates[+el.dataset.t].restRound = +el.value; save(); },
   tpRounds(el) { state.templates[+el.dataset.t].rounds = +el.value; save(); },
   exLevel(el) { const e = state.templates[+el.dataset.t].exercises[+el.dataset.e]; state.levels[e.id] = +el.value; save(); },
   exEdit(el) { const e = state.templates[+el.dataset.t].exercises[+el.dataset.e]; e[el.dataset.f] = el.dataset.f === 'reps' ? (num(el.value) || 0) : el.value; save(); },

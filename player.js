@@ -60,9 +60,9 @@ function plRender() {
   } else if (s.phase === 'rest') {
     const nx = st[s.i + 1], v = nx.e.variants ? nx.e.variants[s.variants[nx.e.id]] : nx.e;
     body = `<div class="pl-main center">
-      <div class="sub">Rest</div>
+      <div class="sub">${st[s.i + 1] && st[s.i + 1].r !== step.r ? `Round ${step.r + 1} done · rest` : 'Rest'}</div>
       <div class="ring" style="--p:0"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" class="bg"/><circle cx="60" cy="60" r="54" class="fg" id="plRing" pathLength="100"/></svg><b id="plCount">0:00</b></div>
-      <div class="row" style="justify-content:center;gap:8px"><button class="sm" data-act="plMore">+15 s</button><button class="sm ghost" data-act="plSkipRest">Skip rest</button></div>
+      <div class="row" style="justify-content:center;gap:8px"><button class="sm" data-act="plLess">−15 s</button><button class="sm" data-act="plMore">+15 s</button><button class="sm ghost" data-act="plSkipRest">Skip rest</button></div>
       <div class="pl-next"><div class="sub">Up next${nx.r !== step.r ? ` · round ${nx.r + 1}` : ''}</div><div class="mid">${esc(exName(nx.e, s.variants[nx.e.id]))}</div><div class="small">${exTarget(nx.e, s.variants[nx.e.id])}</div></div>
     </div>
     <div class="pl-foot"><button class="primary full big-btn" data-act="plSkipRest">I'm ready</button></div>`;
@@ -89,7 +89,7 @@ function plRender() {
       ${timed ? `<button class="primary full big-btn" data-act="plTimer" id="plTimerBtn">${s.timer ? (s.timer.paused ? 'Resume' : 'Pause') : 'Start hold'}</button>`
         : `<button class="primary full big-btn" data-act="plDone">Complete set</button>`}
       <div class="row between" style="margin-top:6px"><button class="sm ghost" data-act="plBack" ${s.i === 0 ? 'disabled' : ''}>‹ Back</button>
-        <span class="small">Set ${s.i + 1} of ${st.length}</span><button class="sm ghost" data-act="plSkip">Skip ›</button></div>
+        <span class="small">Exercise ${s.tpl.exercises.indexOf(step.e) + 1}/${s.tpl.exercises.length} · round ${step.r + 1}/${s.rounds}</span><button class="sm ghost" data-act="plSkip">Skip ›</button></div>
     </div>`;
   }
   PL.el.innerHTML = `<div class="pl-wrap">${top}${body}</div>${s.confirmEnd ? `<div class="pl-confirm"><div class="card"><h2>End workout?</h2>
@@ -178,6 +178,7 @@ Object.assign(ACT, {
     else { s.timer.left = s.timer.end - Date.now(); s.timer.paused = true; }
     $('#plTimerBtn').textContent = s.timer.paused ? 'Resume' : 'Pause';
   },
+  plLess() { const r = ui.sess.rest; if (r) { r.end = Math.max(Date.now() + 1000, r.end - 15000); } },
   plMore() { const r = ui.sess.rest; if (r) { r.end += 15000; r.total += 15000; } },
   plSkipRest() { const s = ui.sess; s.rest = null; s.i++; s.phase = 'work'; plRender(); },
   plEnd() { ui.sess.confirmEnd = true; plRender(); },
