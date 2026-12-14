@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.5.1';
+const APP_VERSION = '0.5.2';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -608,7 +608,7 @@ function viewOnboarding(d = { units: 'metric', activity: 1.55, rateKg: 0.6 }) {
 
 function suppCount(d) {
   const sl = state.suppLog[d] || {}, daily = state.supplements.filter(x => !x.optional);
-  return { taken: daily.filter(x => sl[x.id]).length, daily: daily.length };
+  return { taken: daily.filter(x => sl[x.id]).length, daily: daily.length, extra: state.supplements.filter(x => x.optional && sl[x.id]).map(x => x.name) };
 }
 function waterTarget() { return state.targets.water || clamp(Math.round(currentKg() * 35 / 250) * 250, 2000, 4000); }
 const GLASS = 250;
@@ -619,7 +619,7 @@ function waterCard(d) {
     <div class="row between"><div class="row" style="gap:8px"><span class="wico">${I.drop}</span><div><b class="mid">${wtr(ml)}</b><span class="sub"> / ${wtr(tg)}</span></div></div>
       <div class="row" style="gap:6px"><button class="sm" data-act="water" data-v="-1" aria-label="Remove a glass" ${ml ? '' : 'disabled'}>−</button><button class="sm water-add" data-act="water" data-v="1">+ Glass</button></div></div>
     <div class="glasses">${Array.from({ length: n }, (_, i) => `<i class="${i < had ? 'on' : ''}"></i>`).join('')}</div>
-    ${state.supplements.length ? (c => `<button class="supprow" data-act="suppsToday"><span class="sico">${I.pill}</span><span class="grow">Supplements</span><b>${c.taken} / ${c.daily}</b><span class="chev">›</span></button>`)(suppCount(d)) : ''}
+    ${state.supplements.length ? (c => `<button class="supprow" data-act="suppsToday"><span class="sico">${I.pill}</span><span class="grow">Supplements${c.extra.length ? `<span class="small"> · ${esc(c.extra.join(', '))} ✓</span>` : ''}</span><b>${c.taken} / ${c.daily} <span class="small">daily</span></b><span class="chev">›</span></button>`)(suppCount(d)) : ''}
   </div>`;
 }
 function macroTargets() {
