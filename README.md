@@ -47,10 +47,15 @@ Not medical advice.
 ## Updating the app
 
 1. Change the files, and bump `VERSION` in `sw.js` (and `APP_VERSION` in `app.js`). The version bump is what tells phones there's an update.
-2. Upload the changed files to the repo.
-3. When someone opens the app (or comes back to it), it checks for the new version, downloads it in the background, and shows a "New version ready" banner. Tapping Update reloads the app. Their data is untouched.
+2. Run the checks (see below). They should all pass.
+3. Upload the changed files to the repo.
+4. When someone opens the app (or comes back to it), it checks for the new version, downloads it in the background, and shows a "New version ready" banner. Tapping Update reloads the app. Their data is untouched.
 
 GitHub Pages can take a few minutes to publish a change, so the banner may not appear right away.
+
+**Changing a workout:** edit `WORKOUTS` at the top of `app.js`. Everyone gets the change with the update, with no data fix-up needed. A person's save only holds the workouts they edited themselves in Me > Workouts.
+
+**Checks:** `tests/check.py` runs the calorie maths, the done rule, every screen and popup, the food flow, and loads `tests/phone_v049.json` (a save from v0.4.9) to prove an upgrade keeps every entry. From the repo folder: `python3 -m http.server 8790 &` then `python3 tests/check.py http://127.0.0.1:8790/ --new`. Needs Playwright.
 
 ## Files
 

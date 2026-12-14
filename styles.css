@@ -110,19 +110,10 @@ svg.chart { width: 100%; height: auto; display: block; }
 .ex:first-of-type { border-top: 0; }
 
 /* stat tiles */
-.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
-.tile {
   font: inherit; color: var(--text); text-align: left; cursor: pointer;
   position: relative; overflow: hidden; border-radius: 18px; padding: 10px 9px 9px; min-height: 112px;
   background: var(--card-solid); border: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between;
 }
-.tile .fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(to top, var(--c), transparent); opacity: .28; transition: height .5s; }
-.tile .fill::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--c); opacity: .9; }
-.tile:disabled { opacity: 1; cursor: default; }
-.tile svg { width: 18px; height: 18px; color: var(--c); position: relative; }
-.tile .v { font: 800 21px/1 var(--display); letter-spacing: -0.03em; position: relative; }
-.tile .v small { font: 600 10px var(--display); color: var(--muted); display: block; margin-top: 3px; letter-spacing: 0; }
-.tile .l { font-size: 11px; color: var(--muted); font-weight: 600; position: relative; }
 .eq { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; align-items: center; margin-top: 12px; }
 .eq > div { background: var(--card2); border-radius: 14px; padding: 9px 6px; text-align: center; border: 1px solid var(--line); }
 .eq > div.t { border-color: rgba(52, 245, 166, .45); background: rgba(52, 245, 166, .07); }
@@ -295,3 +286,13 @@ details.ingr summary { cursor: pointer; font-weight: 600; font-size: 14px; color
 .kbpick button span { font-size: 12px; font-weight: 500; opacity: .75; }
 .tag.good { color: #34f5a6; }
 .tag.good svg { width: 11px; height: 11px; vertical-align: -1px; margin-right: 2px; }
+
+/* Today: protein under the calorie bar, supplements under water, coach only when it matters */
+.prot { margin-top: 10px; }
+.prot b { color: var(--text); }
+.supprow { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 12px; padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-align: left; }
+.supprow .sico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(160, 140, 255, .14); color: #a08cff; }
+.supprow .sico svg { width: 17px; height: 17px; }
+.supprow b { font-weight: 700; }
+.supprow .chev { color: var(--muted); font-size: 18px; }
+.card.coach .msg { margin: 0 0 10px; }
