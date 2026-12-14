@@ -252,3 +252,21 @@ button.item.rec { width: 100%; background: none; border-radius: 0; padding: 12px
 #updBar > span { flex: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #updBar > span svg { width: 16px; height: 16px; color: var(--accent); }
 #updBar small { color: var(--muted); font-size: 12px; width: 100%; padding-left: 24px; margin-top: -4px; }
+
+/* tappable calorie card + macro breakdown */
+.card.tap { cursor: pointer; transition: transform .12s; }
+.card.tap:active { transform: scale(.985); }
+.mrow { margin-top: 10px; }
+.mrow .ml { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; }
+.mrow .mv { font-size: 13px; color: var(--muted); }
+.mrow .mv b { color: var(--text); font-weight: 700; }
+.bar.thin { height: 7px; margin: 6px 0 0; }
+.bar.m-p > i { background: #ff6b5e; box-shadow: none; }
+.bar.m-c > i { background: #38d9f5; box-shadow: none; }
+.bar.m-f > i { background: #a08cff; box-shadow: none; }
+.bar.thin.over > i { background: var(--warn); }
+.dotc { display: inline-block; width: 8px; height: 8px; border-radius: 99px; background: var(--c, #34f5a6); vertical-align: middle; margin-right: 2px; }
+.dotc.k { background: #34f5a6; } .dotc.p { background: #ff6b5e; } .dotc.c { background: #38d9f5; } .dotc.f { background: #a08cff; }
+.split { display: flex; height: 10px; border-radius: 99px; overflow: hidden; margin: 8px 0; background: var(--card2); gap: 2px; }
+.split i { display: block; height: 100%; }
+.split i.p { background: #ff6b5e; } .split i.c { background: #38d9f5; } .split i.f { background: #a08cff; }

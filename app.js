@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.4.5';
+const APP_VERSION = '0.4.6';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -592,19 +592,47 @@ function tilesHtml(d, clickable) {
     ${tile('#38d9f5', I.bell, `${c.doneN}`, `/ ${c.plannedN}`, 'Training', c.plannedN ? c.doneN / c.plannedN * 100 : 0, clickable && 'tileTrain')}
   </div>`;
 }
-function calorieCard(d) {
+function macroTargets() {
+  const tg = state.targets, kcal = tg.kcal, protein = tg.protein;
+  const fat = tg.fat || Math.round(kcal * 0.28 / 9);
+  const carbs = tg.carbs || Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
+  return { kcal, protein, fat, carbs };
+}
+function calorieCard(d, onFood) {
   const t = dayTotals(d), tg = state.targets;
   const left = tg.kcal - t.kcal, pctK = clamp(t.kcal / tg.kcal * 100, 0, 100);
-  return `<div class="card">
+  return `<div class="card${onFood ? '' : ' tap'}" ${onFood ? '' : 'data-act="goFood"'}>
     <div class="row between"><div class="big ${left < 0 ? 'warn' : 'gradtext'}">${fmtNum(Math.abs(left))}<span class="unit">kcal ${left >= 0 ? 'left' : 'over'}</span></div>
       <button class="icon" style="font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:99px;width:30px;height:30px;padding:0" data-act="sheetEnergy" aria-label="How the target works">i</button></div>
     <div class="bar ${left < 0 ? 'over' : ''}"><i style="width:${pctK}%"></i></div>
-    <div class="small">Eaten ${fmtNum(t.kcal)} of ${fmtNum(tg.kcal)} · Carbs ${fmtNum(t.c)} g · Fat ${fmtNum(t.f)} g</div>
     <div class="row" style="margin-top:12px;gap:8px">
       <button class="sm primary grow" data-act="openFood" data-mode="search">+ Food</button>
       <button class="sm grow" data-act="openFood" data-mode="scan">Scan</button>
       <button class="sm grow" data-act="openFood" data-mode="quick">Quick add</button>
     </div>
+  </div>`;
+}
+function macroCard(d) {
+  const t = dayTotals(d), m = macroTargets();
+  const row = (cls, label, v, goal, unit) => {
+    const pct = goal ? v / goal * 100 : 0, over = pct > 105 && cls !== 'p';
+    return `<div class="mrow"><div class="row between"><span class="ml"><i class="dotc ${cls}"></i>${label}</span>
+      <span class="mv"><b>${fmtNum(v)}</b> / ${fmtNum(goal)}${unit}</span></div>
+      <div class="bar thin m-${cls} ${over ? 'over' : ''}"><i style="width:${clamp(pct, 0, 100)}%"></i></div></div>`;
+  };
+  const kp = t.p * 4, kc = t.c * 4, kf = t.f * 9, ks = kp + kc + kf;
+  const pc = v => ks ? Math.round(v / ks * 100) : 0;
+  return `<div class="card">
+    <h2 style="margin:0">Breakdown</h2>
+    <div style="margin-top:6px">
+      ${row('k', 'Calories', t.kcal, m.kcal, '')}
+      ${row('p', 'Protein', t.p, m.protein, ' g')}
+      ${row('c', 'Carbs', t.c, m.carbs, ' g')}
+      ${row('f', 'Fat', t.f, m.fat, ' g')}
+    </div>
+    ${ks ? `<div class="sub" style="margin-top:12px">Where your calories came from</div>
+      <div class="split"><i class="p" style="width:${pc(kp)}%"></i><i class="c" style="width:${pc(kc)}%"></i><i class="f" style="width:${pc(kf)}%"></i></div>
+      <div class="small row" style="gap:12px"><span><i class="dotc p"></i>Protein ${pc(kp)}%</span><span><i class="dotc c"></i>Carbs ${pc(kc)}%</span><span><i class="dotc f"></i>Fat ${pc(kf)}%</span></div>` : ''}
   </div>`;
 }
 function planItems(d) {
@@ -745,7 +773,8 @@ function viewFood() {
   <div class="row between"><button class="icon" data-act="foodDay" data-d="-1">‹</button>
     <div style="text-align:center"><div class="sub">Food log</div><h2 style="margin:0">${d === todayStr() ? 'Today' : fmtDay(d)}</h2></div>
     <button class="icon" data-act="foodDay" data-d="1" ${d >= todayStr() ? 'disabled' : ''}>›</button></div>
-  ${calorieCard(d)}
+  ${calorieCard(d, true)}
+  ${macroCard(d)}
   <div class="card"><div class="row between"><h2 style="margin:0">Meals</h2>${list.length ? '<button class="sm ghost" data-act="mealSave">+ Save as meal</button>' : ''}</div>
     ${state.meals.length ? `<div class="chips" style="margin-top:10px">${state.meals.map(m => `<button class="chip" data-act="mealOpen" data-id="${m.id}">${esc(m.name)} <span class="sub">${fmtNum(mealTotals(m).kcal)}</span></button>`).join('')}</div>`
       : '<p class="small" style="margin-bottom:0">Save foods you eat together (your usual breakfast, a post-BJJ shake) and add them again in one tap.</p>'}
@@ -1417,6 +1446,7 @@ function photoAt(p) { const kg = state.weights.find(w => w.date === p.date)?.kg 
 
 /* ---------------- actions ---------------- */
 const ACT = {
+  goFood: () => { ui.tab = 'food'; ui.foodDate = todayStr(); render(); window.scrollTo(0, 0); },
   tab: el => { ui.tab = el.dataset.tab; if (ui.tab === 'food') ui.foodDate = todayStr(); render(); window.scrollTo(0, 0); },
   closeSheet: () => closeSheet(),
 
