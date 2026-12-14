@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.4.4';
+const APP_VERSION = '0.4.5';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -65,7 +65,7 @@ function defaultTemplates() {
         { id: 'x-goblet', name: 'Goblet squats', reps: 5 },
         { id: 'x-thruster', name: 'Two-hand thrusters', reps: 5, side: 'two hands', light: true, optional: true, shoulder: true, note: 'Optional: only if the shoulder feels good today. Skip it otherwise.' },
         { id: 'x-curl', name: 'Bicep curls', reps: 5, light: true },
-        { id: 'x-tri', name: 'Lying tricep extensions', reps: 5, light: true },
+        { id: 'x-tri', name: 'Overhead tricep extensions', reps: 5, light: true, shoulder: true },
         { id: 'x-pull', name: 'Pullovers', reps: 5, shoulder: true },
         { id: 'x-halo', name: 'Alternating halos', reps: 10, light: true, shoulder: true },
         { id: 'x-upper', name: 'Uppercuts', reps: 10, side: 'alternating', light: true, note: 'Bell held in both hands (or no bell), alternating sides. Fast and snappy.' },
@@ -83,21 +83,27 @@ function defaultTemplates() {
         { id: 'c-core', min: 8, reps: 12, level: 0, ladder: ['Dead bugs', 'Lying leg raises', 'Lying leg raises, slow lower'] },
         { id: 'c-hollow', min: 20, reps: 40, unit: 'sec', level: 0, ladder: ['Tuck hollow hold', 'Single-leg hollow hold', 'Hollow hold', 'Hollow hold, arms overhead'] },
       ] },
-    { id: 'stretch', name: 'Stretching', kind: 'mobility', rounds: 1, exercises: [
-      { id: 's-legs', name: 'Legs: hamstrings, hips, quads, calves', reps: 6, unit: 'min' },
-      { id: 's-upper', name: 'Upper body: chest, shoulders, back', reps: 3, unit: 'min' },
-    ] },
-    { id: 'stretch-long', name: 'Long stretch', kind: 'mobility', rounds: 1, exercises: [
-      { id: 'sl-legs', name: 'Legs and hips', reps: 12, unit: 'min' },
-      { id: 'sl-upper', name: 'Upper body and spine', reps: 6, unit: 'min' },
-    ] },
+    { id: 'stretch', name: 'Stretching', kind: 'mobility', rounds: 1, restEx: 5, restRound: 0,
+      note: 'A full-body routine from yoga and taekwondo warm-downs. Breathe slowly and ease deeper on each breath out. Never bounce or force it.',
+      exercises: [
+        { id: 'st-fold', name: 'Standing forward fold', reps: 40, unit: 'sec' },
+        { id: 'st-wide', name: 'Wide-leg forward fold', reps: 40, unit: 'sec' },
+        { id: 'st-tri', name: 'Triangle pose', reps: 30, unit: 'sec', side: 'each side' },
+        { id: 'st-lunge', name: 'Low lunge hip stretch', reps: 30, unit: 'sec', side: 'each side' },
+        { id: 'st-quad', name: 'Standing quad stretch', reps: 30, unit: 'sec', side: 'each side' },
+        { id: 'st-seat', name: 'Seated forward fold', reps: 40, unit: 'sec' },
+        { id: 'st-fly', name: 'Butterfly stretch', reps: 40, unit: 'sec' },
+        { id: 'st-cross', name: 'Cross-body shoulder stretch', reps: 30, unit: 'sec', side: 'each side' },
+        { id: 'st-otri', name: 'Overhead tricep stretch', reps: 30, unit: 'sec', side: 'each side' },
+        { id: 'st-child', name: 'Child pose', reps: 45, unit: 'sec' },
+      ] },
   ];
 }
 function examplePlan() {
   const bjj = { am: [{ tpl: 'warmup' }, { tpl: 'kb', rounds: 1 }, { tpl: 'stretch' }], pm: 'BJJ' };
   const full = { am: [{ tpl: 'warmup' }, { tpl: 'kbx', rounds: 5 }, { tpl: 'stretch' }], pm: '' };
   return {
-    0: { am: [{ tpl: 'stretch-long', optional: 'Optional: easy recovery stretch' }], pm: '' },
+    0: { am: [{ tpl: 'stretch', optional: 'Optional: easy recovery stretch' }], pm: '' },
     1: structuredClone(bjj), 2: structuredClone(full), 3: structuredClone(bjj),
     4: { am: [{ tpl: 'warmup' }, { tpl: 'kb', rounds: 2 }, { tpl: 'cal', rounds: 3, optional: 'Skip if doing Taekwondo tonight' }, { tpl: 'stretch' }], pm: 'Taekwondo (optional)' },
     5: structuredClone(bjj), 6: structuredClone(full),
@@ -142,6 +148,21 @@ if (state.profile && !state.meta.creatine) {
   if (usesExample && !state.supplements.some(x => /creatine/i.test(x.name))) state.supplements.push({ id: uid(), name: 'Creatine', dose: '5 g (one scoop)', max: 1 });
   state.meta.creatine = true; save();
 }
+/* one full-body stretch routine; standing tricep extensions */
+if (state.profile && !state.meta.stretch2) {
+  const d = defaultTemplates();
+  const i = state.templates.findIndex(t => t.id === 'stretch'), ns = d.find(t => t.id === 'stretch');
+  if (i >= 0) state.templates[i] = ns; else state.templates.push(ns);
+  state.templates = state.templates.filter(t => t.id !== 'stretch-long');
+  for (const k in state.plan) {
+    const pl = state.plan[k];
+    pl.am.forEach(x => { if (x.tpl === 'stretch-long') x.tpl = 'stretch'; });
+    pl.am = pl.am.filter((x, j, arr) => arr.findIndex(y => y.tpl === x.tpl) === j);
+  }
+  const x = state.templates.find(t => t.id === 'kbx'), tri = x && x.exercises.find(e => e.id === 'x-tri');
+  if (tri && /lying/i.test(tri.name)) Object.assign(tri, { name: 'Overhead tricep extensions', shoulder: true });
+  state.meta.stretch2 = true; save();
+}
 /* strength workout: every move two-handed */
 if (state.profile && !state.meta.kbx2h) {
   const x = state.templates.find(t => t.id === 'kbx'), d = defaultTemplates().find(t => t.id === 'kbx');
@@ -165,7 +186,7 @@ if (state.profile && !state.meta.kbx) {
 }
 if (state.profile && !state.meta.sundayRest) {
   const sun = state.plan[0];
-  if (sun && sun.am.map(x => x.tpl).join() === 'warmup,kb,stretch-long' && !sun.pm) state.plan[0] = { am: [{ tpl: 'stretch-long', optional: 'Optional: easy recovery stretch' }], pm: '' };
+  if (sun && sun.am.map(x => x.tpl).join() === 'warmup,kb,stretch-long' && !sun.pm) state.plan[0] = { am: [{ tpl: 'stretch', optional: 'Optional: easy recovery stretch' }], pm: '' };
   state.meta.sundayRest = true; save();
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -589,7 +610,7 @@ function calorieCard(d) {
 function planItems(d) {
   const plan = state.plan[parseD(d).getDay()] || { am: [], pm: '' };
   const items = plan.am.map(it => ({ it, t: tplById(it.tpl) })).filter(x => x.t).map(({ it, t }) => ({
-    kind: t.kind, name: t.name, it, t, done: isDone(d, t.id), quick: t.kind === 'warmup' || t.kind === 'mobility',
+    kind: t.kind, name: t.name, it, t, done: isDone(d, t.id), quick: t.kind === 'warmup',
   }));
   if (plan.pm) items.push({ kind: 'sport', name: plan.pm, done: sessionsOn(d).some(s => s.kind === 'sport'), sport: plan.pm.replace(/\s*\(.*\)/, '') });
   return items;
@@ -761,7 +782,7 @@ function viewTrain() {
   <div class="card"><h2>Workouts</h2><div class="list">
     ${state.templates.map(t => `<div class="item"><div class="grow"><div class="name">${esc(t.name)}</div>
       <div class="small">${t.exercises.length} exercises${t.kind === 'kb' || t.kind === 'cal' ? ` · ${t.rounds} rounds · past days via Start > Log without timer` : ''}</div></div>
-      ${t.kind === 'warmup' || t.kind === 'mobility' ? `<button class="sm" data-act="quickDone" data-tpl="${t.id}">Mark done</button>` : `<button class="sm primary" data-act="startSession" data-tpl="${t.id}" data-rounds="${t.rounds}">Start</button>`}</div>`).join('')}
+      ${t.kind === 'warmup' ? `<button class="sm" data-act="quickDone" data-tpl="${t.id}">Mark done</button>` : `<button class="sm primary" data-act="startSession" data-tpl="${t.id}" data-rounds="${t.rounds}">Start</button>`}</div>`).join('')}
     <div class="item"><div class="grow"><div class="name">BJJ, Taekwondo or other class</div><div class="small">Today or a past day</div></div><button class="sm" data-act="sport" data-type="">Log</button></div>
   </div></div>
   <div class="card"><h2>Recent sessions</h2>
@@ -808,7 +829,7 @@ function exEntries(upto, strictBefore) {
   // one entry per completed exercise per session
   const out = [];
   for (const s of state.sessions) {
-    if (!s.ex || (upto && (strictBefore ? s.date > upto : s.date > upto))) continue;
+    if (!s.ex || s.kind === 'mobility' || s.kind === 'warmup' || (upto && (strictBefore ? s.date > upto : s.date > upto))) continue;
     for (const e of s.ex) {
       const sets = e.done ? e.done.filter(Boolean).length : 0; if (!sets) continue;
       const t = state.templates.find(t => t.id === s.tpl), te = t?.exercises.find(x => x.id === e.id);
@@ -1076,15 +1097,15 @@ function sheetSession(tplId, rounds) {
 function sessionHtml() {
   const s = ui.sess, t = s.tpl;
   const head = `<h2>${esc(t.name)}</h2>${t.note ? `<p class="small">${esc(t.note)}</p>` : ''}
-  <div class="two"><div><label class="f">Rounds</label><div class="chips">${[1, 2, 3, 4, 5].map(n => `<button class="chip ${s.rounds === n ? 'on' : ''}" data-act="sRounds" data-v="${n}">${n}</button>`).join('')}</div></div>
-  ${t.kind === 'kb' ? `<div><label class="f">${t.heavy ? 'Heavy bell' : 'Bell'}</label><div class="chips">${state.bells.map(b => `<button class="chip ${s.bell === b ? 'on' : ''}" data-act="sBell" data-v="${b}">${b} ${state.bellUnit}</button>`).join('')}</div></div>` : '<div></div>'}</div>`;
+  ${t.kind === 'mobility' ? '' : `<div class="two"><div><label class="f">Rounds</label><div class="chips">${[1, 2, 3, 4, 5].map(n => `<button class="chip ${s.rounds === n ? 'on' : ''}" data-act="sRounds" data-v="${n}">${n}</button>`).join('')}</div></div>
+  ${t.kind === 'kb' ? `<div><label class="f">${t.heavy ? 'Heavy bell' : 'Bell'}</label><div class="chips">${state.bells.map(b => `<button class="chip ${s.bell === b ? 'on' : ''}" data-act="sBell" data-v="${b}">${b} ${state.bellUnit}</button>`).join('')}</div></div>` : '<div></div>'}</div>`}`;
   if (!s.manual) {
     const mv = t.exercises.map(e => moveFor(exName(e, s.variants[e.id]))).filter(Boolean);
     const pri = [...new Set(mv.flatMap(m => m.pri))], sec = [...new Set(mv.flatMap(m => m.sec))].filter(x => !pri.includes(x));
     const sets = t.exercises.length * s.rounds;
     return `${head}
     <div class="row" style="margin-top:14px;gap:14px"><div style="width:46%">${muscleMap(pri, sec)}</div>
-      <div class="grow"><div class="mid">${s.rounds} round${s.rounds > 1 ? 's' : ''}</div><div class="small">${t.exercises.length} exercises per round${t.restEx === 0 ? ', back to back with no rest' : ', with short rests'}. Rest ${t.restRound ? (t.restRound % 60 ? fmtNum(t.restRound / 60, 1) : t.restRound / 60) + ' min' : 'a minute'} between rounds.</div></div></div>
+      <div class="grow">${t.kind === 'mobility' ? `<div class="mid">About ${Math.round(t.exercises.reduce((a, e) => a + (e.unit === 'sec' ? e.reps * (e.side === 'each side' ? 2 : 1) + (t.restEx || 0) : 60), 0) / 60)} min</div><div class="small">${t.exercises.length} stretches, one after another, with a timer for each hold.</div></div>` : `<div class="mid">${s.rounds} round${s.rounds > 1 ? 's' : ''}</div><div class="small">${t.exercises.length} exercises per round${t.restEx === 0 ? ', back to back with no rest' : ', with short rests'}. Rest ${t.restRound ? (t.restRound % 60 ? fmtNum(t.restRound / 60, 1) : t.restRound / 60) + ' min' : 'a minute'} between rounds.</div></div>`}</div>
     <h3>The plan</h3>
     <div class="list">${t.exercises.map((e, i) => {
       const v = s.variants[e.id];

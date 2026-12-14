@@ -50,7 +50,7 @@ function plRender() {
   const segs = st.map((x, j) => `<i class="${j < s.i || (j === s.i && s.phase === 'rest') ? 'on' : j === s.i ? 'cur' : ''}"></i>`).join('');
   const top = `<div class="pl-top"><button class="icon" data-act="plEnd" aria-label="End workout">×</button>
     <div class="pl-clock"><span id="plClock">${mmss(s.elapsed)}</span><small>${esc(s.tpl.name)}</small></div>
-    <span class="pill">Round ${Math.min(step?.r ?? s.rounds - 1, s.rounds - 1) + 1}/${s.rounds}</span></div>
+    ${s.rounds > 1 ? `<span class="pill">Round ${Math.min(step?.r ?? s.rounds - 1, s.rounds - 1) + 1}/${s.rounds}</span>` : '<span style="width:40px"></span>'}</div>
     <div class="pl-segs">${segs}</div>`;
   let body = '';
   if (s.phase === 'end') {
@@ -78,7 +78,7 @@ function plRender() {
       <div class="pl-visual">
         ${mv ? `<div class="pl-fig" data-fig><canvas class="fig" id="plFig" aria-label="3D demo of ${esc(name)}. Drag to rotate."></canvas><span class="hint">Drag to rotate · double-tap to reset</span><button class="pill howto" data-act="howTo" data-name="${esc(name)}">How to</button></div>` : ''}
         <div class="pl-target">
-          <div class="pl-num">${timed ? `<div class="ring sm-ring" style="margin:0 auto"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" class="bg"/><circle cx="60" cy="60" r="54" class="fg" id="plRing" pathLength="100"/></svg><b id="plCount">${v.reps}s</b></div>`
+          <div class="pl-num">${timed ? `<div class="ring sm-ring" style="margin:0 auto"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" class="bg"/><circle cx="60" cy="60" r="54" class="fg" id="plRing" pathLength="100"/></svg><b id="plCount">${v.reps * (e.side === 'each side' ? 2 : 1)}s</b></div><div class="sub" id="plSide">${e.side === 'each side' ? 'Right side first' : ''}</div>`
             : `<div class="pl-reps gradtext">${v.reps}</div><div class="sub">${e.min ? `reps (${e.min} to ${v.reps})` : 'reps'}${v.side ? ' ' + esc(v.side) : ''}</div>`}</div>
           ${mv ? `<div class="pl-mmap">${muscleMap(mv.pri, mv.sec)}</div>` : '<div></div>'}
         </div>
@@ -86,10 +86,10 @@ function plRender() {
       ${e.ladder && !timed ? `<div class="row between pl-stepper"><span class="sub">Reps you did</span><div class="row" style="gap:6px"><button class="sm" data-act="plRep" data-d="-1">−</button><b id="plRepV">${tgt}</b><button class="sm" data-act="plRep" data-d="1">+</button></div></div>` : ''}
     </div>
     <div class="pl-foot">
-      ${timed ? `<button class="primary full big-btn" data-act="plTimer" id="plTimerBtn">${s.timer ? (s.timer.paused ? 'Resume' : 'Pause') : 'Start hold'}</button>`
+      ${timed ? `<button class="primary full big-btn" data-act="plTimer" id="plTimerBtn">${s.timer ? (s.timer.paused ? 'Resume' : 'Pause') : (s.tpl.kind === 'mobility' ? 'Start stretch' : 'Start hold')}</button>`
         : `<button class="primary full big-btn" data-act="plDone">Complete set</button>`}
       <div class="row between" style="margin-top:6px"><button class="sm ghost" data-act="plBack" ${s.i === 0 ? 'disabled' : ''}>‹ Back</button>
-        <span class="small">Exercise ${s.tpl.exercises.indexOf(step.e) + 1}/${s.tpl.exercises.length} · round ${step.r + 1}/${s.rounds}</span><button class="sm ghost" data-act="plSkip">Skip ›</button></div>
+        <span class="small">Exercise ${s.tpl.exercises.indexOf(step.e) + 1}/${s.tpl.exercises.length} ${s.rounds > 1 ? ` · round ${step.r + 1}/${s.rounds}` : ''}</span><button class="sm ghost" data-act="plSkip">Skip ›</button></div>
     </div>`;
   }
   PL.el.innerHTML = `<div class="pl-wrap">${top}${body}</div>${s.confirmEnd ? `<div class="pl-confirm"><div class="card"><h2>End workout?</h2>
@@ -113,6 +113,7 @@ function plTick() {
   if (cnt) cnt.textContent = s.phase === 'rest' ? mmss(left) : `${Math.max(0, Math.ceil(left / 1000))}s`;
   if (ring) ring.style.strokeDashoffset = String(100 - clamp((1 - left / total) * 100, 0, 100));
   const secLeft = Math.ceil(left / 1000);
+  if (run.both && !run.switched && !run.paused && left <= total / 2) { run.switched = true; beep(880, 0.2); const sd = $('#plSide'); if (sd) sd.textContent = 'Switch sides'; }
   if (!run.paused && secLeft <= 3 && secLeft > 0 && run.lastBeep !== secLeft) { run.lastBeep = secLeft; beep(660, 0.08); }
   if (!run.paused && left <= 0) {
     beep(990, 0.25);
@@ -172,8 +173,8 @@ Object.assign(ACT, {
     $('#plRepV').textContent = s.repLog[e.id][step.r];
   },
   plTimer() {
-    const s = ui.sess, e = s.steps[s.i].e, v = e.reps * 1000;
-    if (!s.timer) s.timer = { total: v, end: Date.now() + v };
+    const s = ui.sess, e = s.steps[s.i].e, both = e.side === 'each side', v = e.reps * 1000 * (both ? 2 : 1);
+    if (!s.timer) s.timer = { total: v, end: Date.now() + v, both };
     else if (s.timer.paused) { s.timer.end = Date.now() + s.timer.left; s.timer.paused = false; }
     else { s.timer.left = s.timer.end - Date.now(); s.timer.paused = true; }
     $('#plTimerBtn').textContent = s.timer.paused ? 'Resume' : 'Pause';
