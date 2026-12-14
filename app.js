@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.4.6';
+const APP_VERSION = '0.4.7';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -368,6 +368,44 @@ function progressionNotes() {
 }
 
 /* ---------------- food lookups ---------------- */
+/* extra label nutrients: [key, label, unit, OFF key, OFF factor (OFF stores grams), USDA numbers, indent] */
+const NUTS = [
+  ['satfat', 'Saturated fat', 'g', 'saturated-fat', 1, ['606'], 1],
+  ['trans', 'Trans fat', 'g', 'trans-fat', 1, ['605'], 1],
+  ['chol', 'Cholesterol', 'mg', 'cholesterol', 1000, ['601'], 0],
+  ['sodium', 'Sodium', 'mg', 'sodium', 1000, ['307'], 0],
+  ['fiber', 'Fibre', 'g', 'fiber', 1, ['291'], 1],
+  ['sugars', 'Sugars', 'g', 'sugars', 1, ['269', '2000'], 1],
+  ['addsug', 'Added sugars', 'g', 'added-sugars', 1, ['539'], 2],
+  ['potassium', 'Potassium', 'mg', 'potassium', 1000, ['306'], 0],
+  ['calcium', 'Calcium', 'mg', 'calcium', 1000, ['301'], 0],
+  ['iron', 'Iron', 'mg', 'iron', 1000, ['303'], 0],
+  ['magnesium', 'Magnesium', 'mg', 'magnesium', 1000, ['304'], 0],
+  ['vitd', 'Vitamin D', 'µg', 'vitamin-d', 1e6, ['328'], 0],
+  ['vitc', 'Vitamin C', 'mg', 'vitamin-c', 1000, ['401'], 0],
+  ['vita', 'Vitamin A', 'µg', 'vitamin-a', 1e6, ['320'], 0],
+  ['b12', 'Vitamin B12', 'µg', 'vitamin-b12', 1e6, ['418'], 0],
+  ['zinc', 'Zinc', 'mg', 'zinc', 1000, ['309'], 0],
+];
+const NUT = Object.fromEntries(NUTS.map(n => [n[0], n]));
+function factsHtml(per100, grams, src, extra) {
+  const v = scale(per100, grams), x = v.nx || {};
+  const has = k => x[k] != null && isFinite(x[k]);
+  const dp = n => n < 10 ? 1 : 0;
+  const line = (label, val, unit, cls) => `<div class="fl ${cls || ''}"><span>${label}</span><b>${val == null ? '–' : fmtNum(val, dp(val)) + ' ' + unit}</b></div>`;
+  const nx = k => has(k) ? line(NUT[k][1], x[k], NUT[k][2], 'i' + NUT[k][6]) : '';
+  const micro = ['potassium', 'calcium', 'iron', 'magnesium', 'vitd', 'vitc', 'vita', 'b12', 'zinc'].filter(has);
+  return `<div class="facts">
+    <div class="fh">Nutrition facts</div><div class="small">${extra?.asEntered ? 'As entered' : `For ${fmtNum(grams)} g`}${extra?.serving ? ` · serving on pack: ${esc(extra.serving)}` : ''}</div>
+    <div class="fl cal"><span>Calories</span><b>${fmtNum(v.kcal)}</b></div>
+    ${line('Fat', v.f, 'g', 'main')}${nx('satfat')}${nx('trans')}
+    ${nx('chol')}${nx('sodium')}
+    ${line('Carbohydrate', v.c, 'g', 'main')}${nx('fiber')}${nx('sugars')}${nx('addsug')}
+    ${line('Protein', v.p, 'g', 'main')}
+    ${micro.length ? `<div class="fsep"></div>${micro.map(nx).join('')}` : ''}
+    <div class="small" style="margin-top:6px">Source: ${src === 'off' ? 'Open Food Facts (from the package label)' : src === 'usda' ? 'USDA FoodData Central' : 'entered by hand'}. Anything the source doesn't list is left out.</div>
+  </div>`;
+}
 function per100FromUsda(f) {
   const get = (nums, ids) => {
     for (const n of f.foodNutrients || []) {
@@ -383,7 +421,9 @@ function per100FromUsda(f) {
   if (kcal == null) kcal = get(['957'], [2047]);
   if (kcal == null) kcal = get(['958'], [2048]);
   if (kcal == null) kcal = 4 * p + 4 * c + 9 * fat;
-  return { kcal, p, c, f: fat };
+  const nx = {};
+  for (const [k, , , , , nums] of NUTS) { const val = get(nums, []); if (val != null) nx[k] = +val; }
+  return { kcal, p, c, f: fat, nx };
 }
 async function usdaSearch(q) {
   const key = state.keys.usda || 'DEMO_KEY';
@@ -396,7 +436,7 @@ async function usdaSearch(q) {
   return (j.foods || []).map(f => ({ desc: f.description + (f.brandOwner ? ` (${f.brandOwner})` : ''), per100: per100FromUsda(f) })).filter(m => m.per100.kcal > 0 || m.per100.p > 0);
 }
 async function offLookup(code) {
-  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments,serving_quantity,serving_size`);
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,nutriments,serving_quantity,serving_size,ingredients_text,ingredients_text_en,allergens_tags,nutriscore_grade,nova_group,image_front_small_url`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error('Open Food Facts lookup failed (' + r.status + ')');
   const j = await r.json();
@@ -407,9 +447,23 @@ async function offLookup(code) {
   if (kcal == null) return null;
   return {
     name: [j.product.product_name, j.product.brands?.split(',')[0]].filter(Boolean).join(' - ') || 'Product ' + code,
-    per100: { kcal: +kcal, p: +(n['proteins_100g'] || 0), c: +(n['carbohydrates_100g'] || 0), f: +(n['fat_100g'] || 0) },
+    per100: { kcal: +kcal, p: +(n['proteins_100g'] || 0), c: +(n['carbohydrates_100g'] || 0), f: +(n['fat_100g'] || 0), nx: offExtras(n) },
     serving: num(j.product.serving_quantity) || 100,
+    info: {
+      serving: j.product.serving_size || '',
+      ingredients: j.product.ingredients_text_en || j.product.ingredients_text || '',
+      allergens: (j.product.allergens_tags || []).map(t => t.replace(/^[a-z]{2}:/, '').replace(/-/g, ' ')),
+      nutriscore: /^[a-e]$/.test(j.product.nutriscore_grade || '') ? j.product.nutriscore_grade : '',
+      nova: j.product.nova_group || '',
+      img: j.product.image_front_small_url || '',
+    },
   };
+}
+function offExtras(n) {
+  const nx = {};
+  for (const [k, , , key, mult] of NUTS) { const v = n[key + '_100g']; if (v != null && v !== '' && isFinite(+v)) nx[k] = +v * mult; }
+  if (nx.sodium == null && n['salt_100g'] != null && isFinite(+n['salt_100g'])) nx.sodium = +n['salt_100g'] / 2.5 * 1000;
+  return nx;
 }
 function localParse(text) {
   const F = { kg: 1000, g: 1, gr: 1, gram: 1, grams: 1, oz: 28.35, ounce: 28.35, ounces: 28.35, lb: 453.6, lbs: 453.6, pound: 453.6, pounds: 453.6, ml: 1, cup: 240, cups: 240, tbsp: 15, tsp: 5 };
@@ -439,11 +493,15 @@ async function claudeParse(text) {
   const arr = JSON.parse(m ? m[0] : t);
   return arr.filter(x => x && x.query).map(x => ({ label: x.label || x.query, query: x.query, grams: Math.round(num(x.grams) || 100) }));
 }
-function scale(per100, g) { const k = g / 100; return { kcal: per100.kcal * k, p: per100.p * k, c: per100.c * k, f: per100.f * k }; }
-function addFood(date, name, grams, per100, src) {
+function scale(per100, g) {
+  const k = g / 100, o = { kcal: per100.kcal * k, p: per100.p * k, c: per100.c * k, f: per100.f * k };
+  if (per100.nx) o.nx = Object.fromEntries(Object.entries(per100.nx).map(([key, v]) => [key, v * k]));
+  return o;
+}
+function addFood(date, name, grams, per100, src, info) {
   const v = scale(per100, grams);
-  (state.food[date] ||= []).push({ id: uid(), name, grams, ...v, src, ts: Date.now() });
-  state.recent = [{ name, per100, grams, src }, ...state.recent.filter(r => r.name !== name)].slice(0, 24);
+  (state.food[date] ||= []).push({ id: uid(), name, grams, ...v, src, ts: Date.now(), ...(info ? { info } : {}) });
+  state.recent = [{ name, per100, grams, src, ...(info ? { info } : {}) }, ...state.recent.filter(r => r.name !== name)].slice(0, 24);
 }
 
 /* ---------------- icons ---------------- */
@@ -782,7 +840,7 @@ function viewFood() {
   </div>
   ${state.recent.length ? `<div class="card"><h2>Recent foods</h2><div class="chips">${state.recent.slice(0, 14).map((r, i) => `<button class="chip" data-act="recentAdd" data-i="${i}">${esc(r.name.length > 28 ? r.name.slice(0, 27) + '…' : r.name)}</button>`).join('')}</div></div>` : ''}
   <div class="card"><h2>Logged</h2>
-    ${list.length ? `<div class="list">${list.map(e => `<div class="item"><div class="grow"><div class="name">${esc(e.name)}</div>
+    ${list.length ? `<div class="list">${list.map(e => `<div class="item"><div class="grow tapline" data-act="foodInfo" data-id="${e.id}"><div class="name">${esc(e.name)}</div>
       <div class="small">${e.grams ? fmtNum(e.grams) + ' g · ' : ''}${fmtNum(e.kcal)} kcal · ${fmtNum(e.p)} g protein</div></div>
       <button class="icon" data-act="delFood" data-id="${e.id}" aria-label="Delete">×</button></div>`).join('')}</div>` : '<p class="sub">Nothing logged yet.</p>'}
   </div>`;
@@ -1267,13 +1325,27 @@ function foodItemHtml(it, i) {
     <select data-change="foodSel" data-i="${i}">${it.matches.map((x, j) => `<option value="${j}" ${j === it.sel ? 'selected' : ''}>${esc(x.desc)} (${fmtNum(x.per100.kcal)} kcal/100g)</option>`).join('')}</select>
     <div class="row" style="margin-top:8px"><input style="width:100px" inputmode="decimal" value="${it.grams}" data-input="foodGrams" data-i="${i}"><span>grams</span>
       <span class="grow" style="text-align:right" id="fi-${i}">${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P</span></div>
-    ${it.guess ? '<div class="small warn">Check the grams: no weight was given.</div>' : ''}</div>`;
+    ${it.guess ? '<div class="small warn">Check the grams: no weight was given.</div>' : ''}
+    <details class="ingr"><summary>Nutrition facts</summary><div id="ff-${i}">${factsHtml(m.per100, it.grams || 0, 'usda')}</div></details></div>`;
+}
+function infoHtml(info) {
+  if (!info) return '';
+  const nova = { 1: 'Unprocessed', 2: 'Culinary ingredient', 3: 'Processed', 4: 'Ultra-processed' }[info.nova];
+  return `${info.nutriscore || nova ? `<div class="chips" style="margin-top:10px">
+      ${info.nutriscore ? `<span class="pill ns ns-${info.nutriscore}">Nutri-Score ${info.nutriscore.toUpperCase()}</span>` : ''}
+      ${nova ? `<span class="pill">NOVA ${info.nova} · ${nova}</span>` : ''}</div>` : ''}
+    ${info.allergens?.length ? `<div class="small" style="margin-top:10px"><b>Allergens:</b> ${esc(info.allergens.join(', '))}</div>` : ''}
+    ${info.ingredients ? `<details class="ingr"><summary>Ingredients</summary><p class="small">${esc(info.ingredients)}</p></details>` : ''}`;
 }
 function productHtml(pr) {
   const v = scale(pr.per100, pr.grams);
-  return `<div class="card"><div class="name">${esc(pr.name)}</div><div class="small">${fmtNum(pr.per100.kcal)} kcal and ${fmtNum(pr.per100.p, 1)} g protein per 100 g</div>
-    <div class="row" style="margin-top:8px"><input style="width:100px" inputmode="decimal" value="${pr.grams}" data-input="prGrams"><span>grams</span><span class="grow" style="text-align:right" id="pr-v">${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P</span></div></div>
-    <div class="row"><button class="ghost grow" data-act="scanAgain">Scan another</button><button class="primary grow" data-act="productAdd">Add</button></div>`;
+  return `<div class="card"><div class="row" style="gap:12px;align-items:flex-start">
+      ${pr.info?.img ? `<img class="pimg" src="${esc(pr.info.img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+      <div class="grow"><div class="name">${esc(pr.name)}</div><div class="small">${fmtNum(pr.per100.kcal)} kcal and ${fmtNum(pr.per100.p, 1)} g protein per 100 g</div></div></div>
+    <div class="row" style="margin-top:8px"><input style="width:100px" inputmode="decimal" value="${pr.grams}" data-input="prGrams"><span>grams</span><span class="grow" style="text-align:right" id="pr-v">${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P</span></div>
+    <div id="pr-facts">${factsHtml(pr.per100, pr.grams, 'off', pr.info)}</div>
+    ${infoHtml(pr.info)}</div>
+    <div class="sticky-foot row"><button class="ghost grow" data-act="scanAgain">Scan another</button><button class="primary grow" data-act="productAdd">Add</button></div>`;
 }
 function sheetAmount(rec) {
   ui.amount = { ...rec, grams: rec.grams || 100 };
@@ -1281,6 +1353,7 @@ function sheetAmount(rec) {
     const a = ui.amount, v = scale(a.per100, a.grams);
     return `<h2>${esc(a.name)}</h2><p class="small">${fmtNum(a.per100.kcal)} kcal per 100 g. Adding to ${ui.foodDate === todayStr() ? 'today' : fmtDay(ui.foodDate)}.</p>
       <div class="row"><input style="width:110px" inputmode="decimal" value="${a.grams}" data-input="amGrams"><span>grams</span><span class="grow" style="text-align:right" id="am-v">${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P</span></div>
+      <div id="am-facts">${factsHtml(a.per100, a.grams, a.src, a.info)}</div>${infoHtml(a.info)}
       <div class="sticky-foot"><button class="primary full" data-act="amountAdd">Add</button></div>`;
   });
 }
@@ -1446,6 +1519,16 @@ function photoAt(p) { const kg = state.weights.find(w => w.date === p.date)?.kg 
 
 /* ---------------- actions ---------------- */
 const ACT = {
+  foodInfo(el) {
+    const e = (state.food[ui.foodDate] || []).find(x => x.id === el.dataset.id); if (!e) return;
+    const g = e.grams || 100, per100 = { kcal: e.kcal / g * 100, p: e.p / g * 100, c: e.c / g * 100, f: e.f / g * 100 };
+    if (e.nx) per100.nx = Object.fromEntries(Object.entries(e.nx).map(([k, v]) => [k, v / g * 100]));
+    openSheet(() => `<h2>${esc(e.name)}</h2>${e.grams ? '' : '<p class="small">No weight was logged, so these are the totals as entered.</p>'}
+      ${factsHtml(per100, g, e.src, e.grams ? e.info : { ...e.info, asEntered: true })}${infoHtml(e.info)}
+      ${e.nx || e.src === 'quick' ? '' : '<p class="small">Logged before full labels were saved, so only the main numbers are here.</p>'}
+      <div class="sticky-foot row"><button class="danger grow" data-act="delFoodSheet" data-id="${e.id}">Delete</button><button class="primary grow" data-act="closeSheet">Close</button></div>`);
+  },
+  delFoodSheet(el) { ACT.delFood(el); closeSheet(); },
   goFood: () => { ui.tab = 'food'; ui.foodDate = todayStr(); render(); window.scrollTo(0, 0); },
   tab: el => { ui.tab = el.dataset.tab; if (ui.tab === 'food') ui.foodDate = todayStr(); render(); window.scrollTo(0, 0); },
   closeSheet: () => closeSheet(),
@@ -1495,7 +1578,7 @@ const ACT = {
   foodMode(el) { stopScan(); ui.food.mode = el.dataset.v; ui.food.product = null; ui.food.scanStatus = ''; renderSheet(); if (ui.food.mode === 'scan') setTimeout(startScan, 50); },
   delFood(el) { const L = state.food[ui.foodDate] || []; state.food[ui.foodDate] = L.filter(e => e.id !== el.dataset.id); if (!state.food[ui.foodDate].length) delete state.food[ui.foodDate]; save(); render(); },
   recentAdd(el) { sheetAmount(state.recent[+el.dataset.i]); },
-  amountAdd() { const a = ui.amount; if (!(a.grams > 0)) return toast('Enter grams'); addFood(ui.foodDate, a.name, a.grams, a.per100, a.src); save(); closeSheet(); toast('Added'); },
+  amountAdd() { const a = ui.amount; if (!(a.grams > 0)) return toast('Enter grams'); addFood(ui.foodDate, a.name, a.grams, a.per100, a.src, a.info); save(); closeSheet(); toast('Added'); },
   async foodLookup() {
     const f = ui.food; f.text = $('#food-text').value.trim(); if (!f.text) return toast('Type what you ate');
     f.busy = true; f.items = []; renderSheet();
@@ -1570,7 +1653,7 @@ const ACT = {
   },
   bcLookup() { const c = $('#bc-in').value.replace(/\D/g, ''); if (c.length < 6) return toast('Enter the full barcode'); onBarcode(c); },
   scanAgain() { ui.food.product = null; ui.food.scanStatus = ''; renderSheet(); setTimeout(startScan, 50); },
-  productAdd() { const p = ui.food.product; if (!(p.grams > 0)) return toast('Enter grams'); addFood(ui.foodDate, p.name, p.grams, p.per100, 'off'); save(); closeSheet(); toast('Added'); },
+  productAdd() { const p = ui.food.product; if (!(p.grams > 0)) return toast('Enter grams'); addFood(ui.foodDate, p.name, p.grams, p.per100, 'off', p.info); save(); closeSheet(); toast('Added'); },
 
   startSession(el) { sheetSession(el.dataset.tpl, +el.dataset.rounds); },
   quickDone(el) {
@@ -1684,9 +1767,9 @@ const INP = {
   sRpe(el) { ui.sess.rpe = +el.value; $('#rpeV').textContent = el.value; },
   sNotes(el) { ui.sess.notes = el.value; },
   spRpe(el) { ui.sport.rpe = +el.value; $('#rpeV').textContent = el.value; },
-  foodGrams(el) { const it = ui.food.items[+el.dataset.i]; it.grams = num(el.value) || 0; const v = scale(it.matches[it.sel].per100, it.grams); $('#fi-' + el.dataset.i).textContent = `${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P`; },
-  prGrams(el) { const p = ui.food.product; p.grams = num(el.value) || 0; const v = scale(p.per100, p.grams); $('#pr-v').textContent = `${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P`; },
-  amGrams(el) { const a = ui.amount; a.grams = num(el.value) || 0; const v = scale(a.per100, a.grams); $('#am-v').textContent = `${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P`; },
+  foodGrams(el) { const it = ui.food.items[+el.dataset.i]; it.grams = num(el.value) || 0; const v = scale(it.matches[it.sel].per100, it.grams); $('#fi-' + el.dataset.i).textContent = `${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P`; const ff = $('#ff-' + el.dataset.i); if (ff) ff.innerHTML = factsHtml(it.matches[it.sel].per100, it.grams, 'usda'); },
+  prGrams(el) { const p = ui.food.product; p.grams = num(el.value) || 0; const v = scale(p.per100, p.grams); $('#pr-v').textContent = `${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P`; $('#pr-facts').innerHTML = factsHtml(p.per100, p.grams, 'off', p.info); },
+  amGrams(el) { const a = ui.amount; a.grams = num(el.value) || 0; const v = scale(a.per100, a.grams); $('#am-v').textContent = `${fmtNum(v.kcal)} kcal · ${fmtNum(v.p)} g P`; $('#am-facts').innerHTML = factsHtml(a.per100, a.grams, a.src, a.info); },
 };
 
 document.addEventListener('click', e => {

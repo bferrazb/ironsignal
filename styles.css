@@ -270,3 +270,20 @@ button.item.rec { width: 100%; background: none; border-radius: 0; padding: 12px
 .split { display: flex; height: 10px; border-radius: 99px; overflow: hidden; margin: 8px 0; background: var(--card2); gap: 2px; }
 .split i { display: block; height: 100%; }
 .split i.p { background: #ff6b5e; } .split i.c { background: #38d9f5; } .split i.f { background: #a08cff; }
+
+/* nutrition facts panel */
+.facts { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.02); }
+.facts .fh { font: 700 15px/1.2 var(--display); }
+.fl { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.fl b { font-weight: 600; }
+.fl.cal { font: 800 18px/1.2 var(--display); border-top: 3px solid var(--text); margin-top: 6px; padding: 8px 0; }
+.fl.cal b { font-weight: 800; }
+.fl.main span, .fl.i0 span { font-weight: 600; }
+.fl.i1 span { padding-left: 14px; color: var(--muted); }
+.fl.i2 span { padding-left: 28px; color: var(--muted); }
+.fsep { border-top: 3px solid var(--text); margin-top: 4px; }
+.pimg { width: 56px; height: 56px; object-fit: contain; border-radius: 12px; background: #fff; flex: none; }
+details.ingr { margin-top: 10px; }
+details.ingr summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted); }
+.pill.ns-a { color: #1e8f4e; } .pill.ns-b { color: #34f5a6; } .pill.ns-c { color: #f5d038; } .pill.ns-d { color: #ff9a3c; } .pill.ns-e { color: #ff6b5e; }
+.tapline { cursor: pointer; }
