@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.4.1';
+const APP_VERSION = '0.4.2';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -997,15 +997,57 @@ function viewMe() {
 }
 
 /* ---------------- sheets ---------------- */
+/* lock the page behind a sheet so only the sheet scrolls (iOS needs the fixed-body trick) */
+let lockY = 0;
+function lockPage() {
+  if (document.body.classList.contains('locked')) return;
+  lockY = window.scrollY; document.body.style.top = `-${lockY}px`; document.body.classList.add('locked');
+}
+function unlockPage() {
+  if (!document.body.classList.contains('locked')) return;
+  document.body.classList.remove('locked'); document.body.style.top = ''; window.scrollTo(0, lockY);
+}
 function openSheet(renderFn) {
   ui.sheet = renderFn;
   $('#sheet').hidden = false;
+  if (!(typeof PL !== 'undefined' && PL.el && !PL.el.hidden)) lockPage();
+  const p = $('#panel'); p.style.transform = ''; p.style.transition = '';
   renderSheet();
-  $('#panel').scrollTop = 0;
+  p.scrollTop = 0;
 }
-function renderSheet() { if (ui.sheet) $('#panel').innerHTML = '<div class="grab"></div>' + ui.sheet(); }
-function hideSheet() { ui.sheet = null; $('#sheet').hidden = true; $('#panel').innerHTML = ''; }
-function closeSheet() { if (typeof PL !== 'undefined' && PL.el && !PL.el.hidden) { $('#sheet').classList.remove('over'); hideSheet(); return; } stopScan(); ui.sheet = null; ui.sess = null; $('#sheet').hidden = true; $('#panel').innerHTML = ''; render(); }
+function renderSheet() {
+  if (!ui.sheet) return;
+  const p = $('#panel'), y = p.scrollTop;
+  p.innerHTML = '<div class="sheet-top"><div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button></div>' + ui.sheet();
+  p.scrollTop = y;
+}
+function hideSheet() { ui.sheet = null; $('#sheet').hidden = true; $('#panel').innerHTML = ''; unlockPage(); }
+/* swipe down on the sheet (from its top, or anywhere when scrolled to the top) to close it */
+(() => {
+  const p = $('#panel');
+  let y0 = null, dy = 0, dragging = false, fromTop = false;
+  p.addEventListener('touchstart', e => {
+    if (e.target.closest('[data-fig], input, textarea, select, video')) { y0 = null; return; }
+    const onTop = e.target.closest('.sheet-top');
+    fromTop = !!onTop; y0 = (onTop || p.scrollTop <= 0) ? e.touches[0].clientY : null; dy = 0; dragging = false;
+  }, { passive: true });
+  p.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 6 && (dragging || fromTop || p.scrollTop <= 0)) {
+      dragging = true; e.preventDefault();
+      p.style.transition = 'none'; p.style.transform = `translateY(${dy}px)`;
+    } else if (dy < 0 && !dragging) y0 = null;
+  }, { passive: false });
+  p.addEventListener('touchend', () => {
+    if (!dragging) { y0 = null; return; }
+    p.style.transition = 'transform .2s ease-out';
+    if (dy > 110) { p.style.transform = 'translateY(100%)'; setTimeout(() => { p.style.transform = ''; p.style.transition = ''; ACT.closeSheet(); }, 180); }
+    else p.style.transform = '';
+    y0 = null; dragging = false;
+  });
+})();
+function closeSheet() { if (typeof PL !== 'undefined' && PL.el && !PL.el.hidden) { $('#sheet').classList.remove('over'); hideSheet(); return; } stopScan(); ui.sheet = null; ui.sess = null; $('#sheet').hidden = true; $('#panel').innerHTML = ''; unlockPage(); render(); }
 
 /* --- workout session --- */
 function sheetSession(tplId, rounds) {
@@ -1598,12 +1640,12 @@ function showUpdateBanner(worker) {
   b.id = 'updBar';
   b.innerHTML = `<span>${I.bolt}<b>New version ready</b><small>Your data stays as it is.</small></span><button class="sm primary" id="updGo">Update</button><button class="icon" id="updX" aria-label="Later">×</button>`;
   document.body.appendChild(b);
-  $('#updGo').onclick = () => { $('#updGo').textContent = 'Updating…'; worker.postMessage('skipWaiting'); };
+  $('#updGo').onclick = () => { window.__wantUpdate = true; $('#updGo').textContent = 'Updating…'; worker.postMessage('skipWaiting'); };
   $('#updX').onclick = () => b.remove();
 }
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (window.__wantUpdate && !reloading) { reloading = true; location.reload(); } });
   navigator.serviceWorker.register('sw.js').then(reg => {
     const watch = w => w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdateBanner(w); });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg.waiting);
