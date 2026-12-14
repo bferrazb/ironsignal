@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.4.1';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -56,6 +56,21 @@ function defaultTemplates() {
         { id: 'kb-upper', name: 'Uppercuts', reps: 20, side: 'each side' },
         { id: 'kb-pull', name: 'Pullover', reps: 30, side: 'two hands', shoulder: true },
       ] },
+    { id: 'kbx', name: 'Kettlebell strength', kind: 'kb', rounds: 5, heavy: true, restEx: 10, restRound: 150,
+      note: 'Low reps, heavy bell, done as a complex: move straight from one exercise to the next, then rest 2 to 3 minutes. Heavy bell unless marked light.',
+      exercises: [
+        { id: 'x-row', name: 'Rows', reps: 5, side: 'per arm' },
+        { id: 'x-clean', name: 'Cleans', reps: 5, side: 'per arm' },
+        { id: 'x-swing', name: 'Swings', reps: 10, side: 'two hands' },
+        { id: 'x-goblet', name: 'Goblet squats', reps: 5 },
+        { id: 'x-thruster', name: 'Thrusters', reps: 5, side: 'per arm', light: true, optional: true, shoulder: true, note: 'Optional: only if the shoulder feels good today. Skip it otherwise.' },
+        { id: 'x-curl', name: 'Bicep curls', reps: 5, light: true },
+        { id: 'x-tri', name: 'Lying tricep extensions', reps: 5, light: true },
+        { id: 'x-pull', name: 'Pullovers', reps: 5, shoulder: true },
+        { id: 'x-halo', name: 'Alternating halos', reps: 10, light: true, shoulder: true },
+        { id: 'x-upper', name: 'Uppercuts', reps: 10, side: 'each side', light: true, note: 'Light bell or no bell. Fast and snappy.' },
+        { id: 'x-push', name: 'Push-ups', reps: 10 },
+      ] },
     { id: 'cal', name: 'Calisthenics (no bar)', kind: 'cal', rounds: 3,
       note: 'Straight after kettlebells while you are warm. 8 to 12 reps each. Hit 12 clean reps on every round twice in a row and the app offers the next harder version.',
       exercises: [
@@ -80,7 +95,7 @@ function defaultTemplates() {
 }
 function examplePlan() {
   const bjj = { am: [{ tpl: 'warmup' }, { tpl: 'kb', rounds: 1 }, { tpl: 'stretch' }], pm: 'BJJ' };
-  const full = { am: [{ tpl: 'warmup' }, { tpl: 'kb', rounds: 2 }, { tpl: 'cal', rounds: 3 }, { tpl: 'stretch' }], pm: '' };
+  const full = { am: [{ tpl: 'warmup' }, { tpl: 'kbx', rounds: 5 }, { tpl: 'stretch' }], pm: '' };
   return {
     0: { am: [{ tpl: 'stretch-long', optional: 'Optional: easy recovery stretch' }], pm: '' },
     1: structuredClone(bjj), 2: structuredClone(full), 3: structuredClone(bjj),
@@ -96,6 +111,7 @@ function exampleSupplements() {
     { id: uid(), name: 'Magnesium', dose: '250 mg', max: 1 },
     { id: uid(), name: 'Vitamin D', dose: '1,000 IU per pill', max: 2 },
     { id: uid(), name: 'Collagen', dose: '6,000 mg', max: 1, optional: true },
+    { id: uid(), name: 'Creatine', dose: '5 g (one scoop)', max: 1 },
   ];
 }
 function blank() {
@@ -120,6 +136,18 @@ function save() {
   catch (e) { toast('Could not save. Is storage full?'); }
 }
 /* one-time upgrade: the old example plan trained on Sunday; Sunday is now a rest and recap day */
+/* add creatine to the example supplement list for people who set up before it was there */
+if (state.profile && !state.meta.creatine) {
+  const usesExample = state.supplements.some(x => x.name === 'Omega-3' && x.dose === '1,300 mg');
+  if (usesExample && !state.supplements.some(x => /creatine/i.test(x.name))) state.supplements.push({ id: uid(), name: 'Creatine', dose: '5 g (one scoop)', max: 1 });
+  state.meta.creatine = true; save();
+}
+/* add the kettlebell strength workout for people who set up before it existed */
+if (state.profile && !state.meta.kbx) {
+  if (!state.templates.some(t => t.id === 'kbx')) { const x = defaultTemplates().find(t => t.id === 'kbx'); const at = state.templates.findIndex(t => t.id === 'cal'); state.templates.splice(at < 0 ? state.templates.length : at, 0, x); }
+  for (const d of [2, 6]) { const pl = state.plan[d]; if (pl && pl.am.map(x => x.tpl).join() === 'warmup,kb,cal,stretch') pl.am = [{ tpl: 'warmup' }, { tpl: 'kbx', rounds: 5 }, { tpl: 'stretch' }]; }
+  state.meta.kbx = true; save();
+}
 if (state.profile && !state.meta.sundayRest) {
   const sun = state.plan[0];
   if (sun && sun.am.map(x => x.tpl).join() === 'warmup,kb,stretch-long' && !sun.pm) state.plan[0] = { am: [{ tpl: 'stretch-long', optional: 'Optional: easy recovery stretch' }], pm: '' };
@@ -262,8 +290,11 @@ function exTarget(ex, variant = 0) {
   const v = ex.variants ? ex.variants[variant] : ex;
   const unit = ex.unit === 'sec' ? 's' : ex.unit === 'min' ? ' min' : '';
   const reps = ex.min ? `${ex.min} to ${v.reps}${unit}` : `${v.reps}${unit}`;
-  return [reps, v.side].filter(Boolean).join(' ');
+  return [reps, v.side, ex.light ? `· light bell (${lightBell()} ${state.bellUnit})` : ''].filter(Boolean).join(' ');
 }
+const lightBell = () => Math.min(...state.bells);
+const heavyBell = () => Math.max(...state.bells);
+const exBell = (e, s) => e.light ? lightBell() : s.bell;
 function sessionsOn(d) { return state.sessions.filter(s => s.date === d); }
 function isDone(d, tplId) { return sessionsOn(d).some(s => s.tpl === tplId); }
 function lastSessions(tplId, n) { return state.sessions.filter(s => s.tpl === tplId).sort((a, b) => a.ts - b.ts).slice(-n); }
@@ -767,7 +798,7 @@ function exEntries(upto, strictBefore) {
       const sets = e.done ? e.done.filter(Boolean).length : 0; if (!sets) continue;
       const t = state.templates.find(t => t.id === s.tpl), te = t?.exercises.find(x => x.id === e.id);
       const target = e.target ?? te?.reps ?? 0;
-      out.push({ sid: s.id, ts: s.ts, date: s.date, id: e.id, name: e.name, level: e.level, reps: e.reps ?? target, unit: e.unit ?? te?.unit, bell: s.bell, sets, kb: s.kind === 'kb', base: te ? (te.ladder ? te.ladder[0] : te.name || (te.variants ? te.variants[0].name : e.name)) : e.name, group: te?.variants ? te.name : null });
+      out.push({ sid: s.id, ts: s.ts, date: s.date, id: e.id, name: e.name, level: e.level, reps: e.reps ?? target, unit: e.unit ?? te?.unit, bell: e.bell ?? s.bell, sets, kb: s.kind === 'kb', base: te ? (te.ladder ? te.ladder[0] : te.name || (te.variants ? te.variants[0].name : e.name)) : e.name, group: te?.variants ? te.name : null });
     }
   }
   return out;
@@ -980,7 +1011,7 @@ function closeSheet() { if (typeof PL !== 'undefined' && PL.el && !PL.el.hidden)
 function sheetSession(tplId, rounds) {
   const t = tplById(tplId);
   ui.sess = {
-    tpl: t, rounds: rounds || t.rounds, bell: state.currentBell, variants: {}, done: {}, reps: {}, pain: false, rpe: 7, notes: '', started: Date.now(),
+    tpl: t, rounds: rounds || t.rounds, bell: t.heavy ? heavyBell() : state.currentBell, variants: {}, done: {}, reps: {}, pain: false, rpe: 7, notes: '', started: Date.now(),
   };
   t.exercises.forEach(e => { ui.sess.variants[e.id] = 0; ui.sess.reps[e.id] = e.reps; });
   openSheet(sessionHtml);
@@ -988,15 +1019,15 @@ function sheetSession(tplId, rounds) {
 function sessionHtml() {
   const s = ui.sess, t = s.tpl;
   const head = `<h2>${esc(t.name)}</h2>${t.note ? `<p class="small">${esc(t.note)}</p>` : ''}
-  <div class="two"><div><label class="f">Rounds</label><div class="chips">${[1, 2, 3, 4].map(n => `<button class="chip ${s.rounds === n ? 'on' : ''}" data-act="sRounds" data-v="${n}">${n}</button>`).join('')}</div></div>
-  ${t.kind === 'kb' ? `<div><label class="f">Bell</label><div class="chips">${state.bells.map(b => `<button class="chip ${s.bell === b ? 'on' : ''}" data-act="sBell" data-v="${b}">${b} ${state.bellUnit}</button>`).join('')}</div></div>` : '<div></div>'}</div>`;
+  <div class="two"><div><label class="f">Rounds</label><div class="chips">${[1, 2, 3, 4, 5].map(n => `<button class="chip ${s.rounds === n ? 'on' : ''}" data-act="sRounds" data-v="${n}">${n}</button>`).join('')}</div></div>
+  ${t.kind === 'kb' ? `<div><label class="f">${t.heavy ? 'Heavy bell' : 'Bell'}</label><div class="chips">${state.bells.map(b => `<button class="chip ${s.bell === b ? 'on' : ''}" data-act="sBell" data-v="${b}">${b} ${state.bellUnit}</button>`).join('')}</div></div>` : '<div></div>'}</div>`;
   if (!s.manual) {
     const mv = t.exercises.map(e => moveFor(exName(e, s.variants[e.id]))).filter(Boolean);
     const pri = [...new Set(mv.flatMap(m => m.pri))], sec = [...new Set(mv.flatMap(m => m.sec))].filter(x => !pri.includes(x));
     const sets = t.exercises.length * s.rounds;
     return `${head}
     <div class="row" style="margin-top:14px;gap:14px"><div style="width:46%">${muscleMap(pri, sec)}</div>
-      <div class="grow"><div class="mid">${sets} sets</div><div class="small">${t.exercises.length} exercises × ${s.rounds} round${s.rounds > 1 ? 's' : ''}, done as a circuit with short rests.</div></div></div>
+      <div class="grow"><div class="mid">${sets} sets</div><div class="small">${t.exercises.length} exercises × ${s.rounds} round${s.rounds > 1 ? 's' : ''}, done as a circuit with ${s.tpl.restRound ? Math.round(s.tpl.restRound / 60 * 2) / 2 + " min" : "short"} rest between rounds.</div></div></div>
     <h3>The plan</h3>
     <div class="list">${t.exercises.map((e, i) => {
       const v = s.variants[e.id];
@@ -1036,26 +1067,27 @@ function saveSession() {
     done: Array.from({ length: s.rounds }, (_, i) => !!(s.done[e.id] || [])[i]),
     reps: e.ladder ? num(s.reps[e.id]) : undefined,
     target: (e.variants ? e.variants[s.variants[e.id]] : e).reps, unit: e.unit,
+    bell: t.kind === 'kb' ? exBell(e, s) : undefined, optional: e.optional || undefined,
   }));
   const before = recordsMap(s.date || todayStr(), true);
-  const full = ex.every(e => e.done.every(Boolean));
+  const full = ex.filter(e => !e.optional).every(e => e.done.every(Boolean));
   state.sessions.push({
     id: uid(), ts: Date.now(), date: s.date || todayStr(), tpl: t.id, name: t.name, kind: t.kind, rounds: s.rounds,
     bell: t.kind === 'kb' ? s.bell : undefined, ex, full, pain: s.pain, rpe: s.rpe, notes: s.notes.trim(),
   });
-  if (t.kind === 'kb') state.currentBell = s.bell;
+  if (t.kind === 'kb' && !t.heavy) state.currentBell = s.bell;
   const sess = state.sessions.at(-1);
   sess.minutes = s.played ? Math.max(1, Math.round(s.elapsed / 60000)) : null;
   const mult = e => /per arm|each side|per leg/.test(e.side || '') ? 2 : 1;
-  let sets = 0, reps = 0;
+  let sets = 0, reps = 0, vol = 0;
   t.exercises.forEach(e => {
     const r = ex.find(x => x.id === e.id), n = r.done.filter(Boolean).length;
     const v = e.variants ? e.variants[s.variants[e.id]] : e;
     sets += n;
-    if (e.unit !== 'sec' && e.unit !== 'min') reps += n * (e.ladder ? (num(r.reps) || v.reps) : v.reps) * mult(v);
+    if (e.unit !== 'sec' && e.unit !== 'min') { const k = n * (e.ladder ? (num(r.reps) || v.reps) : v.reps) * mult(v); reps += k; vol += k * (exBell(e, s) || 0); }
   });
   ui.newPRs = newRecords(before, sess);
-  sess.sets = sets; sess.volume = t.kind === 'kb' ? reps * s.bell : null; sess.totalReps = reps;
+  sess.sets = sets; sess.volume = t.kind === 'kb' ? vol : null; sess.totalReps = reps;
   save(); ui.sess = null;
   showComplete(sess);
 }
@@ -1226,7 +1258,7 @@ function sheetPlan() {
           const it = pl.am.find(x => x.tpl === t.id);
           const hasRounds = t.kind === 'kb' || t.kind === 'cal';
           return `<div class="row" style="margin:6px 0"><input type="checkbox" ${it ? 'checked' : ''} data-change="plToggle" data-d="${d}" data-t="${t.id}"><span class="grow">${esc(t.name)}</span>
-            ${hasRounds && it ? `<select style="width:110px" data-change="plRounds" data-d="${d}" data-t="${t.id}">${[1, 2, 3, 4].map(n => `<option ${(it.rounds || t.rounds) === n ? 'selected' : ''} value="${n}">${n} round${n > 1 ? 's' : ''}</option>`).join('')}</select>` : ''}</div>`;
+            ${hasRounds && it ? `<select style="width:110px" data-change="plRounds" data-d="${d}" data-t="${t.id}">${[1, 2, 3, 4, 5].map(n => `<option ${(it.rounds || t.rounds) === n ? 'selected' : ''} value="${n}">${n} round${n > 1 ? 's' : ''}</option>`).join('')}</select>` : ''}</div>`;
         }).join('')}
         <label class="f">Evening</label><input value="${esc(pl.pm)}" placeholder="e.g. BJJ" data-change="plPm" data-d="${d}"></div>`;
     }).join('')}
@@ -1238,7 +1270,7 @@ function sheetTemplates() {
       <div class="row"><input id="bells" value="${state.bells.join(', ')}" data-change="bells"><select style="width:80px" data-change="bellUnit"><option ${state.bellUnit === 'lb' ? 'selected' : ''}>lb</option><option ${state.bellUnit === 'kg' ? 'selected' : ''}>kg</option></select></div></div>
     ${state.templates.map((t, ti) => `<div class="card">
       <div class="row"><input class="grow" value="${esc(t.name)}" data-change="tpName" data-t="${ti}">
-        ${t.kind === 'kb' || t.kind === 'cal' ? `<select style="width:110px" data-change="tpRounds" data-t="${ti}">${[1, 2, 3, 4].map(n => `<option ${t.rounds === n ? 'selected' : ''} value="${n}">${n} rounds</option>`).join('')}</select>` : ''}</div>
+        ${t.kind === 'kb' || t.kind === 'cal' ? `<select style="width:110px" data-change="tpRounds" data-t="${ti}">${[1, 2, 3, 4, 5].map(n => `<option ${t.rounds === n ? 'selected' : ''} value="${n}">${n} rounds</option>`).join('')}</select>` : ''}</div>
       ${t.exercises.map((e, ei) => `<div class="ex">
         ${e.ladder ? `<select data-change="exLevel" data-t="${ti}" data-e="${ei}">${e.ladder.map((n, li) => `<option value="${li}" ${exLevel(e) === li ? 'selected' : ''}>Level ${li + 1}: ${esc(n)}</option>`).join('')}</select>`
           : e.variants ? `<div class="name">${e.variants.map(v => esc(v.name)).join(' or ')}</div>`

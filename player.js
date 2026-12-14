@@ -73,7 +73,8 @@ function plRender() {
     body = `<div class="pl-main">
       <div class="sub">Exercise ${s.tpl.exercises.indexOf(e) + 1} of ${s.tpl.exercises.length}${e.shoulder ? ' · <span class="warn">easy on the shoulder</span>' : ''}</div>
       <h1 class="pl-name">${esc(name)}</h1>
-      <div class="row" style="gap:6px;flex-wrap:wrap">${s.tpl.kind === 'kb' ? `<span class="pill">${I.bell}${s.bell} ${state.bellUnit}</span>` : ''}${v.side ? `<span class="pill">${esc(v.side)}</span>` : ''}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${s.tpl.kind === 'kb' ? `<span class="pill ${e.light ? '' : 'sig'}">${I.bell}${exBell(e, s)} ${state.bellUnit}${e.light ? ' · light' : ''}</span>` : ''}${e.optional ? '<span class="pill hot">Optional</span>' : ''}${v.side ? `<span class="pill">${esc(v.side)}</span>` : ''}</div>
+      ${e.note ? `<div class="small">${esc(e.note)}</div>` : ''}
       <div class="pl-visual">
         ${mv ? `<div class="pl-fig" data-fig><canvas class="fig" id="plFig" aria-label="3D demo of ${esc(name)}. Drag to rotate."></canvas><span class="hint">Drag to rotate · double-tap to reset</span><button class="pill howto" data-act="howTo" data-name="${esc(name)}">How to</button></div>` : ''}
         <div class="pl-target">
