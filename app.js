@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.4.8';
+const APP_VERSION = '0.4.9';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -44,8 +44,8 @@ function defaultTemplates() {
       { id: 'w-squat', name: 'Bodyweight squats', reps: 15 },
       { id: 'w-push', name: 'Push-ups', reps: 10 },
     ] },
-    { id: 'kb', name: 'Kettlebell circuit', kind: 'kb', rounds: 2,
-      note: 'Do it as a circuit. Start on the light bell and build from 2 rounds to 3. Stop any move that bothers your shoulder.',
+    { id: 'kb', name: 'Kettlebell strength', kind: 'kb', rounds: 2,
+      note: 'Longer sets with a short rest after each exercise. Start on the light bell and build from 2 rounds to 3. Stop any move that bothers your shoulder.',
       exercises: [
         { id: 'kb-swing', name: 'Front swings', reps: 50, side: 'per arm' },
         { id: 'kb-ct', name: 'Clean and thruster', reps: 20, side: 'per arm', shoulder: true },
@@ -56,7 +56,7 @@ function defaultTemplates() {
         { id: 'kb-upper', name: 'Uppercuts', reps: 20, side: 'each side' },
         { id: 'kb-pull', name: 'Pullover', reps: 30, side: 'two hands', shoulder: true },
       ] },
-    { id: 'kbx', name: 'Kettlebell strength', kind: 'kb', rounds: 5, heavy: true, restEx: 0, restRound: 90,
+    { id: 'kbx', name: 'Kettlebell circuit', kind: 'kb', rounds: 5, heavy: true, restEx: 0, restRound: 90,
       note: 'One round = all 11 exercises back to back with no rest. Then rest 1 to 2 minutes and start the next round. Heavy bell unless marked light.',
       exercises: [
         { id: 'x-row', name: 'Two-hand rows', reps: 5, side: 'two hands' },
@@ -172,6 +172,12 @@ if (state.profile && !state.meta.stretch2) {
   const x = state.templates.find(t => t.id === 'kbx'), tri = x && x.exercises.find(e => e.id === 'x-tri');
   if (tri && /lying/i.test(tri.name)) Object.assign(tri, { name: 'Overhead tricep extensions', shoulder: true });
   state.meta.stretch2 = true; save();
+}
+if (state.profile && !state.meta.kbNames) {
+  const a = state.templates.find(t => t.id === 'kb'), b = state.templates.find(t => t.id === 'kbx');
+  if (a && a.name === 'Kettlebell circuit') { a.name = 'Kettlebell strength'; if (a.note === 'Do it as a circuit. Start on the light bell and build from 2 rounds to 3. Stop any move that bothers your shoulder.') a.note = 'Longer sets with a short rest after each exercise. Start on the light bell and build from 2 rounds to 3. Stop any move that bothers your shoulder.'; }
+  if (b && b.name === 'Kettlebell strength') b.name = 'Kettlebell circuit';
+  state.meta.kbNames = true; save();
 }
 if (pruneLabels()) save();
 /* strength workout: every move two-handed */
@@ -344,6 +350,12 @@ const heavyBell = () => Math.max(...state.bells);
 const exBell = (e, s) => e.light ? lightBell() : s.bell;
 function sessionsOn(d) { return state.sessions.filter(s => s.date === d); }
 function isDone(d, tplId) { return sessionsOn(d).some(s => s.tpl === tplId); }
+/* a planned slot counts as done if that workout, or any other kettlebell workout, was done that day */
+function slotSession(d, tplId) {
+  const t = tplById(tplId), L = sessionsOn(d);
+  return L.find(s => s.tpl === tplId) || (t?.kind === 'kb' ? L.find(s => s.kind === 'kb') : null);
+}
+function slotDone(d, tplId) { return !!slotSession(d, tplId); }
 function lastSessions(tplId, n) { return state.sessions.filter(s => s.tpl === tplId).sort((a, b) => a.ts - b.ts).slice(-n); }
 
 function progressionNotes() {
@@ -638,7 +650,7 @@ function dayCounts(d) {
   const pl = state.plan[parseD(d).getDay()] || { am: [], pm: '' };
   const main = pl.am.filter(x => tplById(x.tpl) && isWork({ kind: tplById(x.tpl).kind }));
   const plannedN = main.length + (pl.pm ? 1 : 0);
-  const doneN = main.filter(x => isDone(d, x.tpl)).length + (pl.pm && sessionsOn(d).some(s => s.kind === 'sport') ? 1 : 0);
+  const doneN = main.filter(x => slotDone(d, x.tpl)).length + (pl.pm && sessionsOn(d).some(s => s.kind === 'sport') ? 1 : 0);
   return { t, tg, taken: daily.filter(x => sl[x.id]).length, daily: daily.length, plannedN, doneN };
 }
 function waterTarget() { return state.targets.water || clamp(Math.round(currentKg() * 35 / 250) * 250, 2000, 4000); }
@@ -707,7 +719,7 @@ function macroCard(d) {
 function planItems(d) {
   const plan = state.plan[parseD(d).getDay()] || { am: [], pm: '' };
   const items = plan.am.map(it => ({ it, t: tplById(it.tpl) })).filter(x => x.t).map(({ it, t }) => ({
-    kind: t.kind, name: t.name, it, t, done: isDone(d, t.id), quick: t.kind === 'warmup',
+    kind: t.kind, name: t.kind === 'kb' && slotSession(d, t.id) ? slotSession(d, t.id).name : t.name, it, t, done: slotDone(d, t.id), quick: t.kind === 'warmup',
   }));
   if (plan.pm) items.push({ kind: 'sport', name: plan.pm, done: sessionsOn(d).some(s => s.kind === 'sport'), sport: plan.pm.replace(/\s*\(.*\)/, '') });
   return items;
@@ -718,6 +730,10 @@ function planItemRow(x) {
     : x.sport ? `<button class="sm" data-act="sport" data-type="${esc(x.sport)}">Log class</button>`
     : x.quick ? `<button class="sm" data-act="quickDone" data-tpl="${x.t.id}">Mark done</button>`
     : `<button class="sm primary" data-act="startSession" data-tpl="${x.t.id}" data-rounds="${x.it.rounds || x.t.rounds}">Start</button>`;
+  const kbs = !x.done && x.kind === 'kb' ? state.templates.filter(t => t.kind === 'kb') : [];
+  if (kbs.length > 1) return `<div class="item col"><div class="name">Kettlebells <span class="small">· pick one</span></div>
+    <div class="kbpick">${kbs.map(t => { const planned = t.id === x.t.id, r = planned ? (x.it.rounds || t.rounds) : t.rounds; return `<button class="sm ${planned ? 'primary' : ''}" data-act="startSession" data-tpl="${t.id}" data-rounds="${r}">
+      <b>${esc(t.name.replace(/^Kettlebell\s+/i, '').replace(/^./, c => c.toUpperCase()))}</b><span>${r} round${r > 1 ? 's' : ''}${planned ? ' · planned' : ''}</span></button>`; }).join('')}</div></div>`;
   return `<div class="item"><div class="grow"><div class="name">${x.sport ? 'Evening: ' : ''}${esc(x.name)}${tag}</div>
     ${x.it?.optional ? `<div class="small">${esc(x.it.optional)}</div>` : ''}
     ${x.quick ? `<div class="small">${x.t.exercises.map(e => esc(exName(e)) + ' ' + exTarget(e)).join(' · ')}</div>` : ''}</div>${btn}</div>`;
@@ -863,7 +879,7 @@ function weekStrip() {
     const d = addDays(monday, i), wd = parseD(d).getDay(), pl = state.plan[wd] || { am: [] };
     const main = pl.am.filter(x => tplById(x.tpl) && !['warmup', 'mobility'].includes(tplById(x.tpl).kind) && !x.optional);
     const planned = main.length + (pl.pm && !/optional/i.test(pl.pm) ? 1 : 0);
-    const done = main.filter(x => isDone(d, x.tpl)).length + (planned > main.length && sessionsOn(d).some(s => s.kind === 'sport') ? 1 : 0);
+    const done = main.filter(x => slotDone(d, x.tpl)).length + (planned > main.length && sessionsOn(d).some(s => s.kind === 'sport') ? 1 : 0);
     const mark = done && done >= planned ? '✓' : done ? `${done}/${planned}` : d < t && planned ? '·' : planned ? planned : '-';
     return `<div class="d ${d === t ? 'today' : ''}"><b>${DOW[wd]}</b><span class="m ${done && done >= planned ? 'good' : ''}">${mark}</span></div>`;
   }).join('')}</div>`;
@@ -878,9 +894,10 @@ function viewTrain() {
   ${notes.length ? `<div class="card"><h2>Progression</h2>${notes.map(n => `<div class="msg ${n.type === 'pain' ? 'warn' : 'good'}">${esc(n.text)}
     ${n.type === 'level' ? `<div style="margin-top:8px"><button class="sm primary" data-act="levelUp" data-ex="${n.ex.id}">Level up</button></div>` : ''}</div>`).join('')}</div>` : ''}
   <div class="card"><h2>Workouts</h2><div class="list">
-    ${state.templates.map(t => `<div class="item"><div class="grow"><div class="name">${esc(t.name)}</div>
+    ${state.templates.map(t => `<div class="item"><div class="grow"><div class="name">${esc(t.name)}${isDone(todayStr(), t.id) ? ` <span class="tag good">${I.check}done today</span>` : ''}</div>
       <div class="small">${t.exercises.length} exercises${t.kind === 'kb' || t.kind === 'cal' ? ` · ${t.rounds} rounds · past days via Start > Log without timer` : ''}</div></div>
-      ${t.kind === 'warmup' ? `<button class="sm" data-act="quickDone" data-tpl="${t.id}">Mark done</button>` : `<button class="sm primary" data-act="startSession" data-tpl="${t.id}" data-rounds="${t.rounds}">Start</button>`}</div>`).join('')}
+      ${t.kind === 'warmup' ? (isDone(todayStr(), t.id) ? `<button class="sm ghost" data-act="undoQuick" data-tpl="${t.id}">Undo</button>` : `<button class="sm" data-act="quickDone" data-tpl="${t.id}">Mark done</button>`)
+        : `<button class="sm ${isDone(todayStr(), t.id) ? '' : 'primary'}" data-act="startSession" data-tpl="${t.id}" data-rounds="${t.rounds}">${isDone(todayStr(), t.id) ? 'Again' : 'Start'}</button>`}</div>`).join('')}
     <div class="item"><div class="grow"><div class="name">BJJ, Taekwondo or other class</div><div class="small">Today or a past day</div></div><button class="sm" data-act="sport" data-type="">Log</button></div>
   </div></div>
   <div class="card"><h2>Recent sessions</h2>
@@ -1671,6 +1688,10 @@ const ACT = {
     const t = tplById(el.dataset.tpl);
     state.sessions.push({ id: uid(), ts: Date.now(), date: todayStr(), tpl: t.id, name: t.name, kind: t.kind, full: true });
     save(); render(); renderSheet(); toast(t.name + ' done');
+  },
+  undoQuick(el) {
+    const d = todayStr(), i = state.sessions.findIndex(s => s.date === d && s.tpl === el.dataset.tpl);
+    if (i >= 0) { state.sessions.splice(i, 1); save(); render(); }
   },
   sRounds(el) { ui.sess.rounds = +el.dataset.v; renderSheet(); },
   sBell(el) { ui.sess.bell = +el.dataset.v; renderSheet(); },

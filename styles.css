@@ -287,3 +287,11 @@ details.ingr { margin-top: 10px; }
 details.ingr summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted); }
 .pill.ns-a { color: #1e8f4e; } .pill.ns-b { color: #34f5a6; } .pill.ns-c { color: #f5d038; } .pill.ns-d { color: #ff9a3c; } .pill.ns-e { color: #ff6b5e; }
 .tapline { cursor: pointer; }
+
+/* kettlebell pick on Today */
+.item.col { flex-direction: column; align-items: stretch; gap: 8px; }
+.kbpick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kbpick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; }
+.kbpick button span { font-size: 12px; font-weight: 500; opacity: .75; }
+.tag.good { color: #34f5a6; }
+.tag.good svg { width: 11px; height: 11px; vertical-align: -1px; margin-right: 2px; }
