@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.4.7';
+const APP_VERSION = '0.4.8';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -130,6 +130,16 @@ function blank() {
 
 /* ---------------- storage ---------------- */
 let state = load();
+/* full labels (extra nutrients, ingredients, allergens) are kept only for today's foods */
+function pruneLabels() {
+  const t = todayStr(); let changed = false;
+  for (const [d, list] of Object.entries(state.food || {})) {
+    if (d >= t) continue;
+    for (const e of list) if (e.nx || e.info) { delete e.nx; delete e.info; changed = true; }
+  }
+  for (const r of state.recent || []) if (r.info || r.per100?.nx) { delete r.info; if (r.per100) delete r.per100.nx; changed = true; }
+  return changed;
+}
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
@@ -163,6 +173,7 @@ if (state.profile && !state.meta.stretch2) {
   if (tri && /lying/i.test(tri.name)) Object.assign(tri, { name: 'Overhead tricep extensions', shoulder: true });
   state.meta.stretch2 = true; save();
 }
+if (pruneLabels()) save();
 /* strength workout: every move two-handed */
 if (state.profile && !state.meta.kbx2h) {
   const x = state.templates.find(t => t.id === 'kbx'), d = defaultTemplates().find(t => t.id === 'kbx');
@@ -501,7 +512,7 @@ function scale(per100, g) {
 function addFood(date, name, grams, per100, src, info) {
   const v = scale(per100, grams);
   (state.food[date] ||= []).push({ id: uid(), name, grams, ...v, src, ts: Date.now(), ...(info ? { info } : {}) });
-  state.recent = [{ name, per100, grams, src, ...(info ? { info } : {}) }, ...state.recent.filter(r => r.name !== name)].slice(0, 24);
+  state.recent = [{ name, per100: { kcal: per100.kcal, p: per100.p, c: per100.c, f: per100.f }, grams, src }, ...state.recent.filter(r => r.name !== name)].slice(0, 24);
 }
 
 /* ---------------- icons ---------------- */
@@ -1525,7 +1536,7 @@ const ACT = {
     if (e.nx) per100.nx = Object.fromEntries(Object.entries(e.nx).map(([k, v]) => [k, v / g * 100]));
     openSheet(() => `<h2>${esc(e.name)}</h2>${e.grams ? '' : '<p class="small">No weight was logged, so these are the totals as entered.</p>'}
       ${factsHtml(per100, g, e.src, e.grams ? e.info : { ...e.info, asEntered: true })}${infoHtml(e.info)}
-      ${e.nx || e.src === 'quick' ? '' : '<p class="small">Logged before full labels were saved, so only the main numbers are here.</p>'}
+      ${e.nx || e.src === 'quick' ? '' : `<p class="small">${ui.foodDate < todayStr() ? 'Full labels are only kept for the day you log them. Scan or search again to see it.' : 'Added before full labels were saved, so only the main numbers are here.'}</p>`}
       <div class="sticky-foot row"><button class="danger grow" data-act="delFoodSheet" data-id="${e.id}">Delete</button><button class="primary grow" data-act="closeSheet">Close</button></div>`);
   },
   delFoodSheet(el) { ACT.delFood(el); closeSheet(); },
@@ -1782,7 +1793,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id
 
 /* Re-render when the app comes back to the foreground on a new day. */
 let lastDay = todayStr();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && todayStr() !== lastDay) { lastDay = todayStr(); ui.foodDate = lastDay; if (!ui.sheet) render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && todayStr() !== lastDay) { lastDay = todayStr(); if (pruneLabels()) save(); ui.foodDate = lastDay; if (!ui.sheet) render(); } });
 
 /* ---------------- updates ---------------- */
 function showUpdateBanner(worker) {
