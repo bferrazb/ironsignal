@@ -205,9 +205,29 @@ async def editor(browser):
 async def today_layout(browser):
     ctx, page = await seeded(browser)
     n = await page.evaluate("document.querySelectorAll('#view > .card:not(.coach):not(.recap)').length")
-    h = await page.evaluate("document.documentElement.scrollHeight")
+    h = await page.evaluate("document.getElementById('scroll').scrollHeight")
     check('today: 4 cards on a normal weekday (coach and Sunday recap only when they have something)', n == 4, str(n))
     check('today: fits about one phone screen (under 1000 px)', h < 1000, f'{h}px')
+    await ctx.close()
+
+
+async def scrolling(browser):
+    """Only the content area scrolls. The page never does, so the tab bar can't drift (iOS 26 bug)."""
+    ctx, page = await seeded(browser)
+    await page.click('[data-act=tab][data-tab=train]')
+    r = await page.evaluate("""async () => {
+      const sc = document.getElementById('scroll'), tabs = document.getElementById('tabs');
+      const before = tabs.getBoundingClientRect().bottom;
+      const max = sc.scrollHeight - sc.clientHeight; sc.scrollTop = max; window.scrollTo(0, 600); await new Promise(r => setTimeout(r, 50));
+      const out = { tall: max > 0, scrolled: sc.scrollTop, max, page: window.scrollY, tabsMoved: tabs.getBoundingClientRect().bottom - before };
+      sheetProfile(); await new Promise(r => setTimeout(r, 50)); closeSheet(); await new Promise(r => setTimeout(r, 50));
+      out.kept = sc.scrollTop; return out; }""")
+    check('scroll: Train is taller than the screen and the content area scrolls', r['tall'] and r['scrolled'] == r['max'], json.dumps(r))
+    check('scroll: the page itself never scrolls', r['page'] == 0)
+    check('scroll: tab bar stays put', r['tabsMoved'] == 0)
+    check('scroll: opening and closing a popup keeps your place', r['kept'] == r['max'])
+    await page.click('[data-act=tab][data-tab=food]')
+    check('scroll: switching tabs starts at the top', await page.evaluate("document.getElementById('scroll').scrollTop") == 0)
     await ctx.close()
 
 
@@ -222,6 +242,7 @@ async def main():
             await keeps_old_save(browser)
             await editor(browser)
             await today_layout(browser)
+            await scrolling(browser)
         await browser.close()
     print(f'{sum(results)}/{len(results)} passed')
     sys.exit(0 if all(results) else 1)
