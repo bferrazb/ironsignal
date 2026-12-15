@@ -1,9 +1,9 @@
 'use strict';
 (() => {
 /*
-  Motion: a tiny 3D stick-figure engine for exercise demos.
-  Poses are joint angles in degrees; the figure is built with forward kinematics,
-  grounded on the floor, and drawn with a slowly orbiting perspective camera on a canvas.
+  Motion: a tiny 3D figure engine for exercise demos.
+  Poses are joint angles in degrees; the skeleton is built with forward kinematics,
+  grounded on the floor, and drawn by a skin (see SKINS) with a slowly orbiting perspective camera on a canvas.
   Pose fields: t torso lean forward, tw torso twist, B whole-body pitch (forward +, lie on back -90),
   hR/hL hip flexion (thigh forward), kR/kL knee flexion, haR/haL hip abduction,
   aR/aL [shoulder flexion, abduction, elbow flexion], kb 'R' | 'L' | 'both', prop 'table' | 'chair'.
@@ -94,7 +94,7 @@ const MOTIONS = {
   butterfly: { frames: [{ t: 5, hR: 55, kR: 120, hL: 55, kL: 120, haR: 55, haL: 55, aR: [40, 15, 30], aL: [40, 15, 30] }, { t: 30, hR: 55, kR: 120, hL: 55, kL: 120, haR: 62, haL: 62, aR: [55, 15, 25], aL: [55, 15, 25] }], dur: 2.4 },
   crossShoulder: { frames: [{ aR: [10, 10, 10], aL: [10, 10, 10] }, { aR: [90, -55, 0], aL: [70, -15, 115] }], dur: 2.2 },
   overheadTri: { frames: [{ aR: [10, 10, 10], aL: [10, 10, 10] }, { aR: [172, 10, 150], aL: [150, -25, 110] }], dur: 2.2 },
-  childPose: { frames: [{ hR: 40, kR: 130, hL: 40, kL: 130, t: 118, aR: [178, 10, 0], aL: [178, 10, 0] }, { hR: 38, kR: 128, hL: 38, kL: 128, t: 124, aR: [180, 10, 0], aL: [180, 10, 0] }], dur: 2.6 },
+  childPose: { frames: [{ hR: 78, kR: 158, hL: 78, kL: 158, t: 90, aR: [180, 10, 0], aL: [180, 10, 0] }, { hR: 80, kR: 160, hL: 80, kL: 160, t: 96, aR: [182, 10, 0], aL: [182, 10, 0] }], dur: 2.6 },
   snatch: { frames: [{ ...hinge, aR: [52, 4, 0], aL: [0, 15, 20], kb: 'R' }, { aR: [100, 4, 40], aL: [0, 15, 20], kb: 'R' }, { aR: [178, 8, 0], aL: [0, 15, 20], kb: 'R' }], dur: 0.8 },
   row: { frames: [{ t: 58, hR: 40, kR: 45, hL: 10, kL: 25, aR: [58, 4, 0], aL: [70, 25, 50], kb: 'R' },
     { t: 58, hR: 40, kR: 45, hL: 10, kL: 25, aR: [5, 10, 95], aL: [70, 25, 50], kb: 'R' }], dur: 1.2 },
@@ -281,7 +281,7 @@ function drawFigure(ctx, W, H, motion, time, opts = {}) {
   if (pose.kb === 'R' || pose.kb === 'L') { const w = P['wr' + pose.kb], e = P['el' + pose.kb]; const d = norm(sub(w, e)); kb = add(w, d, 0.09); }
   if (pose.kb === 'both') { const w = mid(P.wrR, P.wrL); const e = mid(P.elR, P.elL); kb = add(w, norm(sub(w, e)), 0.07); }
 
-  const side = SIDE.has(motion), base = side ? -78 : -35, amp = side ? 14 : 25;
+  const side = SIDE.has(motion), base = side ? -78 : 145, amp = side ? 14 : 25;
   const v = opts.view && opts.view.user ? opts.view : null;
   const yaw = rad(v ? v.yaw : (opts.yaw ?? (base + amp * Math.sin(time * 0.35)))), pitch = rad(v ? v.pitch : 14), camD = 4.2;
   const raw = q => {
@@ -305,7 +305,7 @@ function drawFigure(ctx, W, H, motion, time, opts = {}) {
         x0 = Math.min(x0, x * sc); x1 = Math.max(x1, x * sc); y0 = Math.min(y0, -y2 * sc); y1 = Math.max(y1, -y2 * sc);
       }
     }
-    const S = Math.min(W * 0.86 / (x1 - x0), H * 0.82 / (y1 - y0), Math.min(W, H) * 0.62);
+    const S = Math.min(W * 0.8 / (x1 - x0), H * 0.74 / (y1 - y0), Math.min(W, H) * 0.6);
     motion._fit = { S, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }; motion._fitKey = key;
   }
   const F = motion._fit, scale = F.S;
@@ -344,18 +344,10 @@ function drawFigure(ctx, W, H, motion, time, opts = {}) {
   // shadow
   const sc = proj([avg(Object.values(P).map(p => p[0])), 0, avg(Object.values(P).map(p => p[2]))]);
   ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(sc.x, sc.y, scale * 0.28 * sc.s, scale * 0.07 * sc.s, 0, 0, Math.PI * 2); ctx.fill();
-  const hot = new Set(opts.hot || []);
-  for (const [a, b] of SEGS) {
-    const p = proj(P[a]), q = proj(P[b]);
-    const isHot = hot.has(segGroup(a, b));
-    items.push({ z: (p.z + q.z) / 2, draw: () => line(ctx, p, q, (a.includes('sh') && b.includes('sh')) || (a.includes('hip') && b.includes('hip')) ? 0.05 : 0.06, scale, isHot) });
-  }
-  const hd = proj(P.head);
-  items.push({ z: hd.z, draw: () => { ctx.fillStyle = shade(hd.z); ctx.beginPath(); ctx.arc(hd.x, hd.y, 0.085 * scale * hd.s, 0, Math.PI * 2); ctx.fill(); } });
-  for (const j of ['elR', 'elL', 'knR', 'knL', 'wrR', 'wrL', 'shR', 'shL', 'hipR', 'hipL', 'anR', 'anL']) {
-    const p = proj(P[j]);
-    items.push({ z: p.z - 0.001, draw: () => { ctx.fillStyle = '#0b0d11'; ctx.beginPath(); ctx.arc(p.x, p.y, 0.018 * scale * p.s, 0, Math.PI * 2); ctx.fill(); } });
-  }
+  const dir = q => { const [x, , z] = rotY([q[0], 0, q[2]], yaw); return { x, z: q[1] * Math.sin(pitch) + z * Math.cos(pitch) }; };
+  const G = { ctx, items, P, proj, dir, scale, hot: new Set(opts.hot || []) };
+  (SKINS[opts.skin || skin] || SKINS.dummy)(G);
+  if (kb) { const grip = pose.kb === 'both' ? mid(P.wrR, P.wrL) : P['wr' + pose.kb]; capsule(G, add(kb, norm(sub(grip, kb)), 0.05), add(kb, norm(sub(grip, kb)), 0.13), 0.034, 0.03, [30, 150, 105], false, -0.04); }
   if (kb) {
     const p = proj(kb);
     items.push({ z: p.z - 0.05, draw: () => {
@@ -366,6 +358,115 @@ function drawFigure(ctx, W, H, motion, time, opts = {}) {
   }
   items.sort((a, b) => b.z - a.z).forEach(i => i.draw());
 }
+/* ---------- skins: how the body is drawn ----------
+   A skin gets the joints (P) and pushes depth-sorted draw items. Add a character by adding a function to SKINS. */
+let skin = 'dummy';
+const HOT = '#34f5a6', LIGHT = [-0.51, -0.86];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+function tones(col, z, hot) {
+  const far = Math.max(0, Math.min(1, 0.5 + z * 0.6));
+  const b = mixc(hot ? mixc(col, [52, 245, 166], 0.3) : col, [10, 12, 16], far * 0.2);
+  return { lit: rgb(mixc(b, [255, 255, 255], 0.5)), base: rgb(b), dark: rgb(mixc(b, [30, 14, 6], 0.45)) };
+}
+function edge(ctx, r, hot) { ctx.lineWidth = hot ? Math.max(1.5, r * 0.14) : Math.max(0.75, r * 0.07); ctx.strokeStyle = hot ? HOT : 'rgba(0,0,0,.4)'; ctx.stroke(); }
+/* a limb: rounded, tapered, shaded like a cylinder */
+function capsule(G, A, B, ra, rb, col, hot, bias = 0) {
+  const p = G.proj(A), q = G.proj(B), rp = ra * G.scale * p.s, rq = rb * G.scale * q.s;
+  G.items.push({ z: (p.z + q.z) / 2 + bias, draw: () => {
+    const ctx = G.ctx, dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy), th = Math.atan2(dy, dx);
+    let nx = len > 0.5 ? -dy / len : LIGHT[0], ny = len > 0.5 ? dx / len : LIGHT[1];
+    if (nx * LIGHT[0] + ny * LIGHT[1] < 0) { nx = -nx; ny = -ny; }
+    const r = Math.max(rp, rq), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, t = tones(col, (p.z + q.z) / 2, hot);
+    const g = ctx.createLinearGradient(mx + nx * r, my + ny * r, mx - nx * r, my - ny * r);
+    g.addColorStop(0, t.base); g.addColorStop(0.28, t.lit); g.addColorStop(0.6, t.base); g.addColorStop(1, t.dark);
+    ctx.beginPath(); ctx.arc(p.x, p.y, rp, th + Math.PI / 2, th - Math.PI / 2); ctx.arc(q.x, q.y, rq, th - Math.PI / 2, th + Math.PI / 2); ctx.closePath();
+    ctx.fillStyle = g; ctx.fill(); edge(ctx, r, hot);
+  } });
+}
+function ball(G, C, rad0, col, hot, bias = 0) {
+  const p = G.proj(C), r = rad0 * G.scale * p.s;
+  G.items.push({ z: p.z + bias, draw: () => {
+    const ctx = G.ctx, t = tones(col, p.z, hot);
+    const g = ctx.createRadialGradient(p.x + LIGHT[0] * r * 0.45, p.y + LIGHT[1] * r * 0.45, r * 0.08, p.x, p.y, r);
+    g.addColorStop(0, t.lit); g.addColorStop(0.5, t.base); g.addColorStop(1, t.dark);
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill(); edge(ctx, r, hot);
+  } });
+}
+/* a solid body part: the outline wrapped around a few spheres (rib cage, pelvis) */
+function shell(G, spheres, col, hot) {
+  const ps = spheres.map(([c, r]) => { const p = G.proj(c); return { ...p, r: r * G.scale * p.s }; });
+  G.items.push({ z: avg(ps.map(p => p.z)), draw: () => {
+    const pts = [];
+    for (const p of ps) for (let i = 0; i < 16; i++) pts.push([p.x + p.r * Math.cos(i * Math.PI / 8), p.y + p.r * Math.sin(i * Math.PI / 8)]);
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const half = list => { const h = []; for (const p of list) { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+    const hull = half(pts).concat(half(pts.slice().reverse()));
+    const ctx = G.ctx, t = tones(col, avg(ps.map(p => p.z)), hot);
+    const cx = avg(hull.map(p => p[0])), cy = avg(hull.map(p => p[1])), r = Math.max(...hull.map(p => Math.hypot(p[0] - cx, p[1] - cy)));
+    const g = ctx.createLinearGradient(cx + LIGHT[0] * r, cy + LIGHT[1] * r, cx - LIGHT[0] * r, cy - LIGHT[1] * r);
+    g.addColorStop(0, t.lit); g.addColorStop(0.45, t.base); g.addColorStop(1, t.dark);
+    ctx.beginPath(); hull.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.fillStyle = g; ctx.fill(); edge(ctx, r * 0.35, hot);
+  } });
+}
+/* the black and yellow target sticker, drawn flat on a surface and only when it faces the camera */
+function target(G, C, u, v, r) {
+  if (G.dir(cross(u, v)).z > -0.12) return;
+  const at = a => G.proj(add(add(C, u, r * Math.cos(a)), v, r * Math.sin(a))), c = G.proj(C);
+  G.items.push({ z: c.z - 0.03, draw: () => {
+    const ctx = G.ctx;
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath(); ctx.moveTo(c.x, c.y);
+      for (let i = 0; i <= 6; i++) { const p = at((k + i / 6) * Math.PI / 2); ctx.lineTo(p.x, p.y); }
+      ctx.closePath(); ctx.fillStyle = k % 2 ? '#14161b' : '#ffe24d'; ctx.fill();
+    }
+    ctx.beginPath(); for (let i = 0; i <= 24; i++) { const p = at(i * Math.PI / 12); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }
+    ctx.lineWidth = Math.max(1, r * G.scale * c.s * 0.14); ctx.strokeStyle = '#14161b'; ctx.stroke();
+  } });
+}
+const SKINS = {
+  /* crash-test dummy: yellow shells, dark rubber joints, target stickers on the head and chest */
+  dummy(G) {
+    const { P } = G, Y = [255, 200, 40], K = [58, 63, 76], h = g => G.hot.has(g);
+    const up = norm(sub(P.neck, P.chest)), right = norm(sub(P.shR, P.shL)), fwd = cross(right, up);
+    const spine = f => add(P.pelvis, sub(P.chest, P.pelvis), f), along = (a, b, f) => add(a, sub(b, a), f);
+    for (const [k, sd] of [['R', 1], ['L', -1]]) {
+      const hip = P['hip' + k], kn = P['kn' + k], an = P['an' + k], sh = P['sh' + k], el = P['el' + k], wr = P['wr' + k];
+      capsule(G, hip, along(hip, kn, 0.9), 0.098, 0.076, Y, h('legs'));
+      capsule(G, along(kn, an, 0.1), along(kn, an, 0.93), 0.07, 0.048, Y, h('legs'));
+      ball(G, kn, 0.07, K, false, -0.02); ball(G, an, 0.05, K, false, -0.02);
+      capsule(G, add(an, [0, -0.012, 0]), P['toe' + k], 0.052, 0.042, K, false, -0.03);
+      capsule(G, along(sh, el, 0.1), along(sh, el, 0.9), 0.064, 0.052, Y, h('arms'));
+      capsule(G, along(el, wr, 0.1), along(el, wr, 0.95), 0.052, 0.04, Y, h('arms'));
+      ball(G, sh, 0.074, K, false, -0.02); ball(G, el, 0.054, K, false, -0.02);
+      ball(G, along(el, wr, 1.14), 0.05, K, false, -0.02);
+      target(G, add(add(P.head, up, 0.03), right, sd * 0.128), sd > 0 ? up : fwd, sd > 0 ? fwd : up, 0.06);
+    }
+    shell(G, [[add(P.hipR, up, 0.02), 0.105], [add(P.hipL, up, 0.02), 0.105], [spine(0.22), 0.1]], Y, h('torso'));
+    capsule(G, spine(0.2), spine(0.56), 0.08, 0.08, K);
+    shell(G, [[add(spine(0.94), right, 0.125), 0.112], [add(spine(0.94), right, -0.125), 0.112], [add(spine(0.52), right, 0.085), 0.098], [add(spine(0.52), right, -0.085), 0.098]], Y, h('torso'));
+    target(G, add(spine(0.8), fwd, 0.112), right, up, 0.062);
+    capsule(G, add(P.chest, up, 0.03), add(P.head, up, -0.05), 0.048, 0.048, K);
+    ball(G, add(P.head, up, 0.03), 0.132, Y, false, -0.01);
+  },
+  /* the original stick figure */
+  stick(G) {
+    const { ctx, P, proj, scale } = G;
+    for (const [a, b] of SEGS) {
+      const p = proj(P[a]), q = proj(P[b]), isHot = G.hot.has(segGroup(a, b));
+      G.items.push({ z: (p.z + q.z) / 2, draw: () => line(ctx, p, q, (a.includes('sh') && b.includes('sh')) || (a.includes('hip') && b.includes('hip')) ? 0.05 : 0.06, scale, isHot) });
+    }
+    const hd = proj(P.head);
+    G.items.push({ z: hd.z, draw: () => { ctx.fillStyle = shade(hd.z); ctx.beginPath(); ctx.arc(hd.x, hd.y, 0.085 * scale * hd.s, 0, Math.PI * 2); ctx.fill(); } });
+    for (const j of ['elR', 'elL', 'knR', 'knL', 'wrR', 'wrL', 'shR', 'shL', 'hipR', 'hipL', 'anR', 'anL']) {
+      const p = proj(P[j]);
+      G.items.push({ z: p.z - 0.001, draw: () => { ctx.fillStyle = '#0b0d11'; ctx.beginPath(); ctx.arc(p.x, p.y, 0.018 * scale * p.s, 0, Math.PI * 2); ctx.fill(); } });
+    }
+  },
+};
 function segGroup(a, b) {
   const s = a + b;
   if (/kn|an|toe/.test(s)) return 'legs';
@@ -415,7 +516,7 @@ function animateFigure(canvas, motionKey, opts = {}) {
   const t0 = performance.now();
   const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const views = loadViews();
-  const view = opts.view = views[motionKey] ? { ...views[motionKey], user: true } : { user: false, yaw: SIDE.has(motion) ? -78 : -35, pitch: 14 };
+  const view = opts.view = views[motionKey] ? { ...views[motionKey], user: true } : { user: false, yaw: SIDE.has(motion) ? -78 : 145, pitch: 14 };
   // drag to rotate
   canvas.style.touchAction = 'none';
   let drag = null, lastTap = 0;
@@ -423,14 +524,14 @@ function animateFigure(canvas, motionKey, opts = {}) {
     drag = { x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch, moved: false };
     canvas.setPointerCapture(e.pointerId);
     const now = Date.now();
-    if (now - lastTap < 300) { view.user = false; view.yaw = SIDE.has(motion) ? -78 : -35; view.pitch = 14; delete views[motionKey]; saveViews(views); drag = null; }
+    if (now - lastTap < 300) { view.user = false; view.yaw = SIDE.has(motion) ? -78 : 145; view.pitch = 14; delete views[motionKey]; saveViews(views); drag = null; }
     lastTap = now;
   });
   canvas.addEventListener('pointermove', e => {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    if (!drag.moved && !view.user) { const sideBase = SIDE.has(motion) ? -78 : -35, amp = SIDE.has(motion) ? 14 : 25; drag.yaw = sideBase + amp * Math.sin((performance.now() - t0) / 1000 * 0.35); }
+    if (!drag.moved && !view.user) { const sideBase = SIDE.has(motion) ? -78 : 145, amp = SIDE.has(motion) ? 14 : 25; drag.yaw = sideBase + amp * Math.sin((performance.now() - t0) / 1000 * 0.35); }
     drag.moved = true; view.user = true;
     view.yaw = drag.yaw - dx * 0.6;
     view.pitch = Math.max(-5, Math.min(75, drag.pitch + dy * 0.35));
@@ -468,5 +569,5 @@ function muscleMap(pri = [], sec = []) {
   return `<svg viewBox="0 0 136 110" class="mmap" role="img" aria-label="Muscles worked">${fig(true, 2)}${fig(false, 74)}</svg>`;
 }
 
-Object.assign(window, { MOTIONS, MOVES, moveFor, hotGroups, muscleMap, animateFigure, drawFigure, motionBox: box });
+Object.assign(window, { MOTIONS, MOVES, moveFor, hotGroups, muscleMap, animateFigure, drawFigure, motionBox: box, setFigureSkin: n => { if (SKINS[n]) skin = n; } });
 })();
