@@ -276,10 +276,7 @@ function drawFigure(ctx, W, H, motion, time, opts = {}) {
   for (const k in P) minY = Math.min(minY, P[k][1]);
   const pts = Object.values(f0); const cx = avg(pts.map(p => p[0])), cz = avg(pts.map(p => p[2]));
   for (const k in P) P[k] = [P[k][0] - cx, P[k][1] - minY, P[k][2] - cz];
-  const kbR = 0.085;
-  let kb = null;
-  if (pose.kb === 'R' || pose.kb === 'L') { const w = P['wr' + pose.kb], e = P['el' + pose.kb]; const d = norm(sub(w, e)); kb = add(w, d, 0.09); }
-  if (pose.kb === 'both') { const w = mid(P.wrR, P.wrL); const e = mid(P.elR, P.elL); kb = add(w, norm(sub(w, e)), 0.07); }
+  const bell = pose.kb ? holdBell(P, pose.kb) : null;
 
   const side = SIDE.has(motion), base = side ? -78 : 145, amp = side ? 14 : 25;
   const v = opts.view && opts.view.user ? opts.view : null;
@@ -345,19 +342,77 @@ function drawFigure(ctx, W, H, motion, time, opts = {}) {
   const sc = proj([avg(Object.values(P).map(p => p[0])), 0, avg(Object.values(P).map(p => p[2]))]);
   ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(sc.x, sc.y, scale * 0.28 * sc.s, scale * 0.07 * sc.s, 0, 0, Math.PI * 2); ctx.fill();
   const dir = q => { const [x, , z] = rotY([q[0], 0, q[2]], yaw); return { x, z: q[1] * Math.sin(pitch) + z * Math.cos(pitch) }; };
-  const G = { ctx, items, P, proj, dir, scale, hot: new Set(opts.hot || []) };
+  const G = { ctx, items, P, proj, dir, scale, bell, hot: new Set(opts.hot || []) };
   (SKINS[opts.skin || skin] || SKINS.dummy)(G);
-  if (kb) { const grip = pose.kb === 'both' ? mid(P.wrR, P.wrL) : P['wr' + pose.kb]; capsule(G, add(kb, norm(sub(grip, kb)), 0.05), add(kb, norm(sub(grip, kb)), 0.13), 0.034, 0.03, [30, 150, 105], false, -0.04); }
-  if (kb) {
-    const p = proj(kb);
-    items.push({ z: p.z - 0.05, draw: () => {
-      const r = kbR * scale * p.s, g = ctx.createRadialGradient(p.x - r * 0.35, p.y - r * 0.35, r * 0.1, p.x, p.y, r);
-      g.addColorStop(0, '#9dffd6'); g.addColorStop(0.5, '#34f5a6'); g.addColorStop(1, '#0d7a52');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
-    } });
-  }
+  if (bell) drawBell(G, bell);
   items.sort((a, b) => b.z - a.z).forEach(i => i.draw());
 }
+/* ---------- the kettlebell ----------
+   The bell hangs from the hand by its handle. It swings a little in line with the forearm, and when it would
+   end up inside the forearm (rack, overhead) it rests beside the forearm instead. With two hands, both arms
+   are re-solved so each hand closes on the handle. */
+const BELL = { r: 0.1, L: 0.178, grip: 0.05, hand: 0.05, half: 0.08 };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const mul = (v, k) => [v[0] * k, v[1] * k, v[2] * k];
+const perpTo = (v, n) => add(v, n, -dot(v, n));
+/* elbow position for an arm from shoulder S that must reach T, bending the way the old elbow E did */
+function reach(S, E, T, upper, fore) {
+  const v = sub(T, S), d = Math.min(Math.hypot(...v), (upper + fore) * 0.999), n = norm(v);
+  const x = (upper * upper - fore * fore + d * d) / (2 * d), h = Math.sqrt(Math.max(0, upper * upper - x * x));
+  let pole = perpTo(sub(E, S), n); if (Math.hypot(...pole) < 1e-4) pole = perpTo([0, -1, 0.2], n);
+  return add(add(S, n, x), norm(pole), h);
+}
+function holdBell(P, which) {
+  const up = norm(sub(P.neck, P.chest)), right = norm(sub(P.shR, P.shL)), fwd = cross(right, up);
+  const both = which === 'both', hand0 = k => add(P['wr' + k], norm(sub(P['wr' + k], P['el' + k])), BELL.hand);
+  const H = both ? mid(hand0('R'), hand0('L')) : hand0(which);
+  const e = norm(sub(both ? mid(P.elR, P.elL) : P['el' + which], H)); // from the hand back toward the elbow
+  const pref = both ? fwd : add(mul(right, which === 'L' ? -1 : 1), fwd, -0.4);
+  let d = norm(add([0, -1, 0], e, -0.5));        // hangs down, swung a little in line with the forearm
+  const A = rad(both ? 35 : 50), outer = A + rad(25), ang = Math.acos(Math.max(-1, Math.min(1, dot(d, e))));
+  if (ang < outer) {                              // close to the forearm: ease it over to rest beside the forearm
+    let side = perpTo(pref, e); if (Math.hypot(...side) < 1e-3) side = perpTo(up, e);
+    const w0 = Math.min(1, (outer - ang) / (outer - A)), w = w0 * w0 * (3 - 2 * w0);
+    d = norm(add(mul(d, 1 - w), add(mul(e, Math.cos(A)), norm(side), Math.sin(A)), w));
+  }
+  const a = mul(d, -1);
+  let s = perpTo(both ? sub(hand0('R'), hand0('L')) : right, a); if (Math.hypot(...s) < 0.05) s = perpTo(fwd, a); s = norm(s);
+  const grips = {};
+  if (both) for (const [k, sg] of [['R', 1], ['L', -1]]) {
+    const g = add(H, s, sg * BELL.grip);
+    P['el' + k] = reach(P['sh' + k], P['el' + k], g, BODY.upper, BODY.fore + BELL.hand);
+    const f = norm(sub(g, P['el' + k]));
+    P['wr' + k] = add(P['el' + k], f, BODY.fore); grips[k] = add(P['wr' + k], f, BELL.hand);
+  } else grips[which] = H;
+  return { C: add(H, d, BELL.L), a, s, H, grips };
+}
+function drawBell(G, b) {
+  const { C, a, s, H } = b, r = BELL.r, t = cross(a, s), c = G.proj(C), ctx = G.ctx;
+  const ring = (center, rad0, fn) => { for (let i = 0; i <= 32; i++) { const an = i * Math.PI / 16, n = add(mul(s, Math.cos(an)), t, Math.sin(an)); fn(G.proj(add(center, n, rad0)), n, i); } };
+  ball(G, C, r, [50, 55, 68]);
+  // mint band around the middle, front half only
+  G.items.push({ z: c.z - 0.03, draw: () => {
+    ctx.lineCap = 'butt'; ctx.strokeStyle = HOT; ctx.lineWidth = r * 0.2 * G.scale * c.s; ctx.beginPath(); let open = false;
+    ring(C, r * 0.985, (p, n) => { if (G.dir(n).z < 0.05) { open ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); open = true; } else open = false; });
+    ctx.stroke();
+  } });
+  // flat base
+  if (G.dir(a).z > 0.1) G.items.push({ z: c.z - 0.03, draw: () => {
+    ctx.beginPath(); ring(add(C, a, -r * 0.9), r * 0.44, (p, n, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.fillStyle = '#1a1d24'; ctx.fill();
+  } });
+  // handle: two horns and a bar, as one arch from the ball up to the grip
+  const arch = [];
+  for (let i = 0; i <= 16; i++) { const an = i * Math.PI / 16, cs = Math.cos(an), sn = Math.sin(an);
+    arch.push(G.proj(add(add(C, a, r * 0.72 + (BELL.L - r * 0.72) * Math.pow(sn, 0.5)), s, BELL.half * Math.sign(cs) * Math.pow(Math.abs(cs), 0.6)))); }
+  const hp = G.proj(H);
+  G.items.push({ z: hp.z + 0.012, draw: () => {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [w, col] of [[0.04, '#14161b'], [0.029, '#5b6272'], [0.012, '#8d95a6']]) {
+      ctx.beginPath(); arch.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.lineWidth = w * G.scale * hp.s; ctx.strokeStyle = col; ctx.stroke();
+    }
+  } });
+}
+
 /* ---------- skins: how the body is drawn ----------
    A skin gets the joints (P) and pushes depth-sorted draw items. Add a character by adding a function to SKINS. */
 let skin = 'dummy';
@@ -440,9 +495,12 @@ const SKINS = {
       ball(G, kn, 0.07, K, false, -0.02); ball(G, an, 0.05, K, false, -0.02);
       capsule(G, add(an, [0, -0.012, 0]), P['toe' + k], 0.052, 0.042, K, false, -0.03);
       capsule(G, along(sh, el, 0.1), along(sh, el, 0.9), 0.064, 0.052, Y, h('arms'));
-      capsule(G, along(el, wr, 0.1), along(el, wr, 0.95), 0.052, 0.04, Y, h('arms'));
+      capsule(G, along(el, wr, 0.1), along(el, wr, 0.9), 0.052, 0.04, Y, h('arms'));
       ball(G, sh, 0.074, K, false, -0.02); ball(G, el, 0.054, K, false, -0.02);
-      ball(G, along(el, wr, 1.14), 0.05, K, false, -0.02);
+      const grip = G.bell && G.bell.grips[k];
+      ball(G, wr, 0.04, K, false, -0.02);
+      if (grip) ball(G, grip, 0.052, K, false, -0.04);
+      else capsule(G, along(el, wr, 1.06), along(el, wr, 1.3), 0.044, 0.036, K, false, -0.02);
       target(G, add(add(P.head, up, 0.03), right, sd * 0.128), sd > 0 ? up : fwd, sd > 0 ? fwd : up, 0.06);
     }
     shell(G, [[add(P.hipR, up, 0.02), 0.105], [add(P.hipL, up, 0.02), 0.105], [spine(0.22), 0.1]], Y, h('torso'));
@@ -569,5 +627,5 @@ function muscleMap(pri = [], sec = []) {
   return `<svg viewBox="0 0 136 110" class="mmap" role="img" aria-label="Muscles worked">${fig(true, 2)}${fig(false, 74)}</svg>`;
 }
 
-Object.assign(window, { MOTIONS, MOVES, moveFor, hotGroups, muscleMap, animateFigure, drawFigure, motionBox: box, setFigureSkin: n => { if (SKINS[n]) skin = n; } });
+Object.assign(window, { MOTIONS, MOVES, moveFor, hotGroups, muscleMap, animateFigure, drawFigure, motionBox: box, motionDebug: { skeleton, poseAt, holdBell }, setFigureSkin: n => { if (SKINS[n]) skin = n; } });
 })();
