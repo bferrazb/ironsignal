@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.5.2';
+const APP_VERSION = '0.5.3';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -1092,19 +1092,9 @@ function viewMe() {
 
 /* ---------------- sheets ---------------- */
 /* lock the page behind a sheet so only the sheet scrolls (iOS needs the fixed-body trick) */
-let lockY = 0;
-function lockPage() {
-  if (document.body.classList.contains('locked')) return;
-  lockY = window.scrollY; document.body.style.top = `-${lockY}px`; document.body.classList.add('locked');
-}
-function unlockPage() {
-  if (!document.body.classList.contains('locked')) return;
-  document.body.classList.remove('locked'); document.body.style.top = ''; window.scrollTo(0, lockY);
-}
 function openSheet(renderFn) {
   ui.sheet = renderFn;
   $('#sheet').hidden = false;
-  if (!(typeof PL !== 'undefined' && PL.el && !PL.el.hidden)) lockPage();
   const p = $('#panel'); p.style.transform = ''; p.style.transition = '';
   renderSheet();
   p.scrollTop = 0;
@@ -1115,7 +1105,7 @@ function renderSheet() {
   p.innerHTML = '<div class="sheet-top"><div class="grab"></div><button class="sheet-x" data-act="closeSheet" aria-label="Close">×</button></div>' + ui.sheet();
   p.scrollTop = y;
 }
-function hideSheet() { ui.sheet = null; $('#sheet').hidden = true; $('#panel').innerHTML = ''; unlockPage(); }
+function hideSheet() { ui.sheet = null; $('#sheet').hidden = true; $('#panel').innerHTML = ''; }
 /* swipe down on the sheet (from its top, or anywhere when scrolled to the top) to close it */
 (() => {
   const p = $('#panel');
@@ -1141,7 +1131,7 @@ function hideSheet() { ui.sheet = null; $('#sheet').hidden = true; $('#panel').i
     y0 = null; dragging = false;
   });
 })();
-function closeSheet() { if (typeof PL !== 'undefined' && PL.el && !PL.el.hidden) { $('#sheet').classList.remove('over'); hideSheet(); return; } stopScan(); ui.sheet = null; ui.sess = null; $('#sheet').hidden = true; $('#panel').innerHTML = ''; unlockPage(); render(); }
+function closeSheet() { if (typeof PL !== 'undefined' && PL.el && !PL.el.hidden) { $('#sheet').classList.remove('over'); hideSheet(); return; } stopScan(); ui.sheet = null; ui.sess = null; $('#sheet').hidden = true; $('#panel').innerHTML = ''; render(); }
 
 /* --- workout session --- */
 function sheetSession(tplId, rounds) {
@@ -1502,8 +1492,8 @@ const ACT = {
       <div class="sticky-foot row"><button class="danger grow" data-act="delFoodSheet" data-id="${e.id}">Delete</button><button class="primary grow" data-act="closeSheet">Close</button></div>`);
   },
   delFoodSheet(el) { ACT.delFood(el); closeSheet(); },
-  goFood: () => { ui.tab = 'food'; ui.foodDate = todayStr(); render(); window.scrollTo(0, 0); },
-  tab: el => { ui.tab = el.dataset.tab; if (ui.tab === 'food') ui.foodDate = todayStr(); render(); window.scrollTo(0, 0); },
+  goFood: () => { ui.tab = 'food'; ui.foodDate = todayStr(); render(); $('#scroll').scrollTop = 0; },
+  tab: el => { ui.tab = el.dataset.tab; if (ui.tab === 'food') ui.foodDate = todayStr(); render(); $('#scroll').scrollTop = 0; },
   closeSheet: () => closeSheet(),
 
   finishOnboarding() {
