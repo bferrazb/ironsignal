@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.5.6';
+const APP_VERSION = '0.5.7';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -137,6 +137,7 @@ function blank() {
 let state = load();
 pruneLabels();
 save();
+setFigureSkin(state.skin || 'dummy');
 /* full labels (extra nutrients, ingredients, allergens) are kept only for today's foods */
 function pruneLabels() {
   const t = todayStr(); let changed = false;
@@ -1079,13 +1080,14 @@ function viewMe() {
     <div class="item"><div class="grow"><div class="name">Workouts</div><div class="small">Exercises, reps, rounds, kettlebells</div></div><button class="sm" data-act="sheetTemplates">Edit</button></div>
     <div class="item"><div class="grow"><div class="name">Supplements</div><div class="small">${state.supplements.length} on your checklist</div></div><button class="sm" data-act="sheetSupps">Edit</button></div>
     <div class="item"><div class="grow"><div class="name">Food lookup keys</div><div class="small">USDA key${state.keys.usda ? ' set' : ': using demo key'}${state.keys.anthropic ? ' · Claude on' : ''}</div></div><button class="sm" data-act="sheetKeys">Edit</button></div>
+    ${state.meta.egg ? `<div class="item"><div class="grow"><div class="name">Astronaut mode</div><div class="small">The exercise demos, in a space suit</div></div><button class="sm ${state.skin === 'astronaut' ? 'primary' : ''}" data-act="skinToggle">${state.skin === 'astronaut' ? 'On' : 'Off'}</button></div>` : ''}
   </div></div>
   <div class="card"><h2>Data</h2>
     <p class="small">All your data is stored only in this browser on this device. Nobody else can see it, including whoever shared this app with you. Back it up now and then.${state.meta.lastBackup ? ` Last backup: ${fmtDay(state.meta.lastBackup)}.` : ''}</p>
     <div class="row wrap"><button class="sm primary" data-act="exportData">Export backup</button><button class="sm" data-act="importData">Import backup</button><button class="sm danger" data-act="resetAll">Erase everything</button></div>
   </div>
   <div class="card"><h2>About</h2>
-    <p class="small">IronSignal ${APP_VERSION}. Calorie targets use the Mifflin-St Jeor formula, then adjust to your own weight trend and food log. Food data: Open Food Facts and USDA FoodData Central. This is a personal tool, not medical advice.</p>
+    <p class="small"><span data-act="eggTap">IronSignal ${APP_VERSION}</span>. Calorie targets use the Mifflin-St Jeor formula, then adjust to your own weight trend and food log. Food data: Open Food Facts and USDA FoodData Central. This is a personal tool, not medical advice.</p>
     <p class="small">iPhone: open in Safari, tap Share, then "Add to Home Screen".</p>
   </div>`;
 }
@@ -1492,6 +1494,13 @@ const ACT = {
       <div class="sticky-foot row"><button class="danger grow" data-act="delFoodSheet" data-id="${e.id}">Delete</button><button class="primary grow" data-act="closeSheet">Close</button></div>`);
   },
   delFoodSheet(el) { ACT.delFood(el); closeSheet(); },
+  /* easter egg: tap the version number five times to unlock Astronaut mode */
+  eggTap() {
+    if (state.meta.egg) return;
+    ui.eggTaps = (ui.eggTaps || 0) + 1;
+    if (ui.eggTaps >= 5) { state.meta.egg = true; state.skin = 'astronaut'; setFigureSkin('astronaut'); save(); render(); toast('Astronaut mode unlocked'); }
+  },
+  skinToggle() { state.skin = state.skin === 'astronaut' ? 'dummy' : 'astronaut'; setFigureSkin(state.skin); save(); render(); },
   goFood: () => { ui.tab = 'food'; ui.foodDate = todayStr(); render(); $('#scroll').scrollTop = 0; },
   tab: el => { ui.tab = el.dataset.tab; if (ui.tab === 'food') ui.foodDate = todayStr(); render(); $('#scroll').scrollTop = 0; },
   closeSheet: () => closeSheet(),

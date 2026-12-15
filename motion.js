@@ -423,7 +423,7 @@ const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 function tones(col, z, hot) {
   const far = Math.max(0, Math.min(1, 0.5 + z * 0.6));
   const b = mixc(hot ? mixc(col, [52, 245, 166], 0.3) : col, [10, 12, 16], far * 0.2);
-  return { lit: rgb(mixc(b, [255, 255, 255], 0.5)), base: rgb(b), dark: rgb(mixc(b, [30, 14, 6], 0.45)) };
+  return { lit: rgb(mixc(b, [255, 255, 255], 0.5)), base: rgb(b), dark: rgb(mixc(b, col.shadow || [30, 14, 6], 0.45)) };
 }
 function edge(ctx, r, hot) { ctx.lineWidth = hot ? Math.max(1.5, r * 0.14) : Math.max(0.75, r * 0.07); ctx.strokeStyle = hot ? HOT : 'rgba(0,0,0,.4)'; ctx.stroke(); }
 /* a limb: rounded, tapered, shaded like a cylinder */
@@ -449,16 +449,35 @@ function ball(G, C, rad0, col, hot, bias = 0) {
     ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill(); edge(ctx, r, hot);
   } });
 }
+/* the outline around a set of 2D points */
+function hullOf(pts) {
+  pts = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = list => { const h = []; for (const p of list) { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+  return half(pts).concat(half(pts.slice().reverse()));
+}
+/* a patch painted on a sphere (a helmet visor): the part of it that faces the camera */
+function patch(G, C, R, axis, u, v, wu, wv, fill, bias) {
+  const pts = [];
+  for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+    const a = i / 6, b = j / 6; if (a * a + b * b > 1.001) continue;
+    const n = norm(add(add(axis, u, a * wu), v, b * wv)); if (G.dir(n).z > 0.02) continue;
+    const p = G.proj(add(C, n, R)); pts.push([p.x, p.y]);
+  }
+  if (pts.length < 3) return;
+  const c = G.proj(C);
+  G.items.push({ z: c.z + bias, draw: () => {
+    const ctx = G.ctx, h = hullOf(pts); ctx.beginPath(); h.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
+    ctx.fillStyle = typeof fill === 'function' ? fill(ctx, h) : fill; ctx.fill();
+  } });
+}
 /* a solid body part: the outline wrapped around a few spheres (rib cage, pelvis) */
 function shell(G, spheres, col, hot) {
   const ps = spheres.map(([c, r]) => { const p = G.proj(c); return { ...p, r: r * G.scale * p.s }; });
   G.items.push({ z: avg(ps.map(p => p.z)), draw: () => {
     const pts = [];
     for (const p of ps) for (let i = 0; i < 16; i++) pts.push([p.x + p.r * Math.cos(i * Math.PI / 8), p.y + p.r * Math.sin(i * Math.PI / 8)]);
-    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-    const half = list => { const h = []; for (const p of list) { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
-    const hull = half(pts).concat(half(pts.slice().reverse()));
+    const hull = hullOf(pts);
     const ctx = G.ctx, t = tones(col, avg(ps.map(p => p.z)), hot);
     const cx = avg(hull.map(p => p[0])), cy = avg(hull.map(p => p[1])), r = Math.max(...hull.map(p => Math.hypot(p[0] - cx, p[1] - cy)));
     const g = ctx.createLinearGradient(cx + LIGHT[0] * r, cy + LIGHT[1] * r, cx - LIGHT[0] * r, cy - LIGHT[1] * r);
@@ -509,6 +528,51 @@ const SKINS = {
     target(G, add(spine(0.8), fwd, 0.112), right, up, 0.062);
     capsule(G, add(P.chest, up, 0.03), add(P.head, up, -0.05), 0.048, 0.048, K);
     ball(G, add(P.head, up, 0.03), 0.132, Y, false, -0.01);
+  },
+  /* astronaut: white suit, grey joint rings, red stripes, backpack, and a mirrored visor */
+  astronaut(G) {
+    const { P } = G, sh = { shadow: [44, 58, 96] }, h = g => G.hot.has(g);
+    const W = Object.assign([238, 242, 248], sh), J = Object.assign([150, 160, 178], sh), D = Object.assign([92, 102, 122], sh), R = Object.assign([230, 64, 58], sh);
+    const up = norm(sub(P.neck, P.chest)), right = norm(sub(P.shR, P.shL)), fwd = cross(right, up);
+    const spine = f => add(P.pelvis, sub(P.chest, P.pelvis), f), along = (a, b, f) => add(a, sub(b, a), f);
+    for (const k of ['R', 'L']) {
+      const hip = P['hip' + k], kn = P['kn' + k], an = P['an' + k], s = P['sh' + k], el = P['el' + k], wr = P['wr' + k];
+      capsule(G, hip, along(hip, kn, 0.9), 0.112, 0.09, W, h('legs'));
+      capsule(G, along(kn, an, 0.1), along(kn, an, 0.9), 0.086, 0.07, W, h('legs'));
+      capsule(G, along(hip, kn, 0.52), along(hip, kn, 0.62), 0.104, 0.1, R, false, -0.012);
+      ball(G, kn, 0.084, J, false, -0.02);
+      capsule(G, along(kn, an, 0.86), add(an, [0, -0.01, 0]), 0.074, 0.07, D, false, -0.02);
+      capsule(G, add(an, [0, -0.012, 0]), along(an, P['toe' + k], 1.1), 0.07, 0.06, D, false, -0.03);
+      capsule(G, along(s, el, 0.1), along(s, el, 0.9), 0.08, 0.068, W, h('arms'));
+      capsule(G, along(el, wr, 0.1), along(el, wr, 0.88), 0.068, 0.056, W, h('arms'));
+      capsule(G, along(s, el, 0.5), along(s, el, 0.62), 0.079, 0.076, R, false, -0.012);
+      ball(G, s, 0.09, W, h('arms'), -0.02); ball(G, el, 0.068, J, false, -0.02);
+      const grip = G.bell && G.bell.grips[k];
+      ball(G, wr, 0.056, J, false, -0.02);
+      if (grip) ball(G, grip, 0.06, D, false, -0.04);
+      else capsule(G, along(el, wr, 1.08), along(el, wr, 1.32), 0.054, 0.046, D, false, -0.02);
+    }
+    shell(G, [[add(P.hipR, up, 0.02), 0.118], [add(P.hipL, up, 0.02), 0.118], [spine(0.22), 0.112]], W, h('torso'));
+    capsule(G, spine(0.2), spine(0.56), 0.108, 0.112, W, h('torso'));
+    capsule(G, spine(0.3), spine(0.36), 0.116, 0.116, J, false, -0.005);
+    shell(G, [[add(spine(0.94), right, 0.125), 0.122], [add(spine(0.94), right, -0.125), 0.122], [add(spine(0.52), right, 0.09), 0.11], [add(spine(0.52), right, -0.09), 0.11]], W, h('torso'));
+    const back = f => add(spine(f), fwd, -0.15);   // life-support backpack
+    shell(G, [[add(back(1.0), right, 0.085), 0.085], [add(back(1.0), right, -0.085), 0.085], [add(back(0.5), right, 0.085), 0.08], [add(back(0.5), right, -0.085), 0.08]], J);
+    if (G.dir(fwd).z < -0.12) {                    // chest control panel
+      const c = add(spine(0.74), fwd, 0.128), q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => G.proj(add(add(c, right, a * 0.07), up, b * 0.042))), pc = G.proj(c);
+      G.items.push({ z: pc.z - 0.03, draw: () => {
+        const ctx = G.ctx; ctx.beginPath(); q.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fillStyle = '#3a4254'; ctx.fill();
+        [['#ff5a4f', -0.04], ['#34f5a6', 0], ['#38d9f5', 0.04]].forEach(([col, dx]) => { const p = G.proj(add(c, right, dx)); ctx.beginPath(); ctx.arc(p.x, p.y, 0.012 * G.scale * p.s, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); });
+      } });
+    }
+    capsule(G, add(P.chest, up, 0.04), add(P.chest, up, 0.1), 0.092, 0.092, J, false, -0.005);   // neck ring
+    const hc = add(P.head, up, 0.05), HR = 0.172;
+    ball(G, hc, HR, W, false, -0.01);
+    patch(G, hc, HR * 1.004, norm(add(fwd, up, -0.08)), right, up, 1.25, 0.72, (ctx, hl) => {
+      const xs = hl.map(p => p[0]), ys = hl.map(p => p[1]), g = ctx.createLinearGradient(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
+      g.addColorStop(0, '#7fe9ff'); g.addColorStop(0.3, '#1c6f9c'); g.addColorStop(0.62, '#0b1d38'); g.addColorStop(1, '#c98a2b'); return g;
+    }, -0.04);
+    patch(G, hc, HR * 1.008, norm(add(add(fwd, up, 0.22), right, 0.45)), right, up, 0.2, 0.1, 'rgba(255,255,255,.7)', -0.045);
   },
   /* the original stick figure */
   stick(G) {
