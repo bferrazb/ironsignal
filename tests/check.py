@@ -231,6 +231,23 @@ async def scrolling(browser):
     await ctx.close()
 
 
+async def easter_egg(browser):
+    ctx, page = await seeded(browser)
+    await page.click('[data-act=tab][data-tab=me]')
+    check('egg: Astronaut mode is hidden at first', await page.query_selector('[data-act=skinToggle]') is None)
+    for _ in range(5):
+        await page.click('[data-act=eggTap]')
+    check('egg: five taps on the version unlock it and turn it on', await page.evaluate("state.skin") == 'astronaut' and await page.inner_text('[data-act=skinToggle]') == 'On')
+    await page.reload()
+    await page.wait_for_timeout(150)
+    await page.click('[data-act=tab][data-tab=me]')
+    check('egg: it stays on after reopening the app', await page.evaluate("state.skin") == 'astronaut')
+    await page.click('[data-act=skinToggle]')
+    check('egg: the switch turns it off again', await page.evaluate("state.skin") == 'dummy')
+    check('egg: no page errors', not page.errs, '; '.join(page.errs[:3]))
+    await ctx.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
@@ -243,6 +260,7 @@ async def main():
             await editor(browser)
             await today_layout(browser)
             await scrolling(browser)
+            await easter_egg(browser)
         await browser.close()
     print(f'{sum(results)}/{len(results)} passed')
     sys.exit(0 if all(results) else 1)
