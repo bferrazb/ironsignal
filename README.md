@@ -64,3 +64,10 @@ GitHub Pages can take a few minutes to publish a change, so the banner may not a
 - `motion.js`: the 3D exercise demos and muscle maps
 - `sw.js`, `manifest.webmanifest`, `icons/`: offline support and home-screen install
 - `vendor/zxing-browser.min.js`: barcode scanner for iPhone (Apache 2.0, see `vendor/ZXING-LICENSE.txt`)
+
+## The 3D pilots
+
+The exercise demos are drawn by two rigged 3D models, `models/pilot_m.glb` and `models/pilot_f.glb`, picked in Me > Demo pilot.
+`fig3d.js` (three.js, bundled) loads the model and poses its bones from the same joints `motion.js` already computes, so every
+move works for both. If the phone cannot do WebGL or a model fails to load, the old 2D dummy is drawn instead.
+The bodies come from the MakeHuman base mesh (CC0). The suits, gear and hair are original.

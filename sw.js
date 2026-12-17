@@ -3,9 +3,9 @@
   A new version downloads in the background, then waits until the user taps "Update" in the app,
   so a page never runs a mix of old and new files.
 */
-const VERSION = '0.5.7';
+const VERSION = '0.6.0';
 const CACHE = 'ironsignal-' + VERSION;
-const SHELL = ['./', './index.html', './styles.css', './app.js', './motion.js', './player.js', './manifest.webmanifest',
+const SHELL = ['./', './index.html', './styles.css', './app.js', './motion.js', './player.js', './fig3d.js', './models/pilot_m.glb', './models/pilot_f.glb', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './vendor/zxing-browser.min.js'];
 
 self.addEventListener('install', e => {

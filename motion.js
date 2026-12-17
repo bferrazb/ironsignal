@@ -8,7 +8,7 @@
   hR/hL hip flexion (thigh forward), kR/kL knee flexion, haR/haL hip abduction,
   aR/aL [shoulder flexion, abduction, elbow flexion], kb 'R' | 'L' | 'both', prop 'table' | 'chair'.
 */
-const BODY = { thigh: 0.45, shin: 0.44, spine: 0.52, neck: 0.1, head: 0.11, upper: 0.29, fore: 0.27, shW: 0.19, hipW: 0.1, foot: 0.15 };
+const BODY = { thigh: 0.42, shin: 0.47, spine: 0.52, neck: 0.1, head: 0.11, upper: 0.29, fore: 0.27, shW: 0.19, hipW: 0.1, foot: 0.15 };
 const rad = d => d * Math.PI / 180;
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const rotF = (v, a) => { const c = Math.cos(a), s = Math.sin(a); return [v[0], v[1] * c + v[2] * s, -v[1] * s + v[2] * c]; };
@@ -39,6 +39,16 @@ function skeleton(p) {
     P['kn' + k] = add(hip, th, BODY.thigh);
     P['an' + k] = add(P['kn' + k], shin, BODY.shin);
     P['toe' + k] = add(P['an' + k], [0, Math.sin(s) * 0.35, Math.cos(s)], BODY.foot);
+  }
+  if (p.orbit != null) {
+    // both hands travel a loop around the head (0 = in front of the chest, 180 = behind the neck) and the arms follow.
+    // The loop is higher beside the head so the hanging bell clears the shoulders.
+    const a = rad(p.orbit), H = add(P.chest, T([0.2 * Math.sin(a), 0.03 + 0.23 * Math.sin(a) ** 2 + 0.05 * (1 - Math.cos(a)), 0.25 * Math.cos(a) - 0.02]));
+    for (const [sd, k] of [[1, 'R'], [-1, 'L']]) {
+      const sh = P['sh' + k], g = add(H, T([sd * 0.06, 0, 0]));
+      const el = reach(sh, add(sh, T([sd * 0.4, -0.05, 0.2])), g, BODY.upper, BODY.fore);
+      P['el' + k] = el; P['wr' + k] = add(el, norm(sub(g, el)), BODY.fore);
+    }
   }
   if (p.B) for (const k in P) P[k] = rotF(P[k], -rad(p.B));
   return P;
@@ -98,8 +108,8 @@ const MOTIONS = {
   snatch: { frames: [{ ...hinge, aR: [52, 4, 0], aL: [0, 15, 20], kb: 'R' }, { aR: [100, 4, 40], aL: [0, 15, 20], kb: 'R' }, { aR: [178, 8, 0], aL: [0, 15, 20], kb: 'R' }], dur: 0.8 },
   row: { frames: [{ t: 58, hR: 40, kR: 45, hL: 10, kL: 25, aR: [58, 4, 0], aL: [70, 25, 50], kb: 'R' },
     { t: 58, hR: 40, kR: 45, hL: 10, kL: 25, aR: [5, 10, 95], aL: [70, 25, 50], kb: 'R' }], dur: 1.2 },
-  halo: { frames: [{ aR: [110, 25, 120], aL: [110, 25, 120], kb: 'both' }, { aR: [150, 70, 130], aL: [160, 15, 150], kb: 'both' },
-    { aR: [165, 40, 150], aL: [165, 40, 150], kb: 'both' }, { aR: [160, 15, 150], aL: [150, 70, 130], kb: 'both' }], dur: 0.8, loop: true },
+  // the bell circles the head once, then comes back the other way
+  halo: { frames: [{ orbit: 0, aR: [110, 25, 120], aL: [110, 25, 120], kb: 'both' }, { orbit: 360, aR: [110, 25, 120], aL: [110, 25, 120], kb: 'both' }], dur: 3.2 },
   uppercut: { frames: [{ hR: 15, kR: 25, hL: 15, kL: 25, aR: [35, 15, 135], aL: [35, 15, 135], tw: 0 },
     { hR: 15, kR: 25, hL: 15, kL: 25, aR: [115, 8, 70], aL: [35, 15, 135], tw: -25 },
     { hR: 15, kR: 25, hL: 15, kL: 25, aR: [35, 15, 135], aL: [35, 15, 135], tw: 0 },
@@ -338,6 +348,11 @@ function drawFigure(ctx, W, H, motion, time, opts = {}) {
     box(items, proj, [-0.3, h - 0.05, z - 0.2], [0.3, h, z + 0.2], '#3a4150');
     box(items, proj, [-0.28, 0, z - 0.03], [-0.24, h, z + 0.03], '#2c323d'); box(items, proj, [0.24, 0, z - 0.03], [0.28, h, z + 0.03], '#2c323d');
   }
+  if (pilotReady(opts.skin || skin)) {            // a 3D pilot: three.js draws it with the same camera, and we paste the picture in
+    items.sort((a, b) => b.z - a.z).forEach(i => i.draw());
+    const pic = FIG3D.render(opts.skin || skin, W, H, P, bell, { yaw, pitch, dist: camD, scale, cx: F.cx, cy: F.cy });
+    if (pic) { ctx.drawImage(pic, 0, 0, W, H); return; }
+  }
   // shadow
   const sc = proj([avg(Object.values(P).map(p => p[0])), 0, avg(Object.values(P).map(p => p[2]))]);
   ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(sc.x, sc.y, scale * 0.28 * sc.s, scale * 0.07 * sc.s, 0, 0, Math.PI * 2); ctx.fill();
@@ -416,6 +431,31 @@ function drawBell(G, b) {
 /* ---------- skins: how the body is drawn ----------
    A skin gets the joints (P) and pushes depth-sorted draw items. Add a character by adding a function to SKINS. */
 let skin = 'dummy';
+/* ---------- 3D pilots ----------
+   The pilots are real 3D models (models/*.glb) drawn by fig3d.js (three.js). Both load only when first needed.
+   Until they are ready, or if the phone cannot do WebGL, the dummy below is drawn instead. */
+const PILOTS = { pilot_m: 'models/pilot_m.glb', pilot_f: 'models/pilot_f.glb' };
+const REST = { t: 0, aR: [0, 42, 22], aL: [0, 42, 22], hR: 4, kR: 10, hL: 4, kL: 10, haR: 8, haL: 8 }; // the pose the models were built in
+const pilot = { script: null, failed: {}, base: new URL('.', (document.currentScript && document.currentScript.src) || location.href).href };
+function restJoints() {
+  const P = skeleton(REST); let minY = Infinity;
+  for (const k in P) minY = Math.min(minY, P[k][1]);
+  for (const k in P) P[k] = [P[k][0], P[k][1] - minY, P[k][2]];
+  return P;
+}
+function loadPilot(name) {
+  if (!PILOTS[name] || pilot.failed[name]) return Promise.resolve(false);
+  if (!pilot.script) pilot.script = new Promise((ok, no) => {
+    const el = document.createElement('script'); el.src = pilot.base + 'fig3d.js'; el.onload = ok; el.onerror = no; document.head.appendChild(el);
+  });
+  return pilot.script.then(() => { if (!FIG3D.supported()) throw new Error('no WebGL'); return FIG3D.load(name, pilot.base + PILOTS[name], restJoints(), window.PILOT_DATA && PILOT_DATA[name]); })
+    .then(() => true).catch(e => { pilot.failed[name] = true; console.warn('3D figure not available, using the dummy:', e); return false; });
+}
+function pilotReady(name) {
+  if (!PILOTS[name] || pilot.failed[name]) return false;
+  if (window.FIG3D && FIG3D.ready(name)) return true;
+  loadPilot(name); return false;
+}
 const HOT = '#34f5a6', LIGHT = [-0.51, -0.86];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -528,51 +568,6 @@ const SKINS = {
     target(G, add(spine(0.8), fwd, 0.112), right, up, 0.062);
     capsule(G, add(P.chest, up, 0.03), add(P.head, up, -0.05), 0.048, 0.048, K);
     ball(G, add(P.head, up, 0.03), 0.132, Y, false, -0.01);
-  },
-  /* astronaut: white suit, grey joint rings, red stripes, backpack, and a mirrored visor */
-  astronaut(G) {
-    const { P } = G, sh = { shadow: [44, 58, 96] }, h = g => G.hot.has(g);
-    const W = Object.assign([238, 242, 248], sh), J = Object.assign([150, 160, 178], sh), D = Object.assign([92, 102, 122], sh), R = Object.assign([230, 64, 58], sh);
-    const up = norm(sub(P.neck, P.chest)), right = norm(sub(P.shR, P.shL)), fwd = cross(right, up);
-    const spine = f => add(P.pelvis, sub(P.chest, P.pelvis), f), along = (a, b, f) => add(a, sub(b, a), f);
-    for (const k of ['R', 'L']) {
-      const hip = P['hip' + k], kn = P['kn' + k], an = P['an' + k], s = P['sh' + k], el = P['el' + k], wr = P['wr' + k];
-      capsule(G, hip, along(hip, kn, 0.9), 0.112, 0.09, W, h('legs'));
-      capsule(G, along(kn, an, 0.1), along(kn, an, 0.9), 0.086, 0.07, W, h('legs'));
-      capsule(G, along(hip, kn, 0.52), along(hip, kn, 0.62), 0.104, 0.1, R, false, -0.012);
-      ball(G, kn, 0.084, J, false, -0.02);
-      capsule(G, along(kn, an, 0.86), add(an, [0, -0.01, 0]), 0.074, 0.07, D, false, -0.02);
-      capsule(G, add(an, [0, -0.012, 0]), along(an, P['toe' + k], 1.1), 0.07, 0.06, D, false, -0.03);
-      capsule(G, along(s, el, 0.1), along(s, el, 0.9), 0.08, 0.068, W, h('arms'));
-      capsule(G, along(el, wr, 0.1), along(el, wr, 0.88), 0.068, 0.056, W, h('arms'));
-      capsule(G, along(s, el, 0.5), along(s, el, 0.62), 0.079, 0.076, R, false, -0.012);
-      ball(G, s, 0.09, W, h('arms'), -0.02); ball(G, el, 0.068, J, false, -0.02);
-      const grip = G.bell && G.bell.grips[k];
-      ball(G, wr, 0.056, J, false, -0.02);
-      if (grip) ball(G, grip, 0.06, D, false, -0.04);
-      else capsule(G, along(el, wr, 1.08), along(el, wr, 1.32), 0.054, 0.046, D, false, -0.02);
-    }
-    shell(G, [[add(P.hipR, up, 0.02), 0.118], [add(P.hipL, up, 0.02), 0.118], [spine(0.22), 0.112]], W, h('torso'));
-    capsule(G, spine(0.2), spine(0.56), 0.108, 0.112, W, h('torso'));
-    capsule(G, spine(0.3), spine(0.36), 0.116, 0.116, J, false, -0.005);
-    shell(G, [[add(spine(0.94), right, 0.125), 0.122], [add(spine(0.94), right, -0.125), 0.122], [add(spine(0.52), right, 0.09), 0.11], [add(spine(0.52), right, -0.09), 0.11]], W, h('torso'));
-    const back = f => add(spine(f), fwd, -0.15);   // life-support backpack
-    shell(G, [[add(back(1.0), right, 0.085), 0.085], [add(back(1.0), right, -0.085), 0.085], [add(back(0.5), right, 0.085), 0.08], [add(back(0.5), right, -0.085), 0.08]], J);
-    if (G.dir(fwd).z < -0.12) {                    // chest control panel
-      const c = add(spine(0.74), fwd, 0.128), q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => G.proj(add(add(c, right, a * 0.07), up, b * 0.042))), pc = G.proj(c);
-      G.items.push({ z: pc.z - 0.03, draw: () => {
-        const ctx = G.ctx; ctx.beginPath(); q.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fillStyle = '#3a4254'; ctx.fill();
-        [['#ff5a4f', -0.04], ['#34f5a6', 0], ['#38d9f5', 0.04]].forEach(([col, dx]) => { const p = G.proj(add(c, right, dx)); ctx.beginPath(); ctx.arc(p.x, p.y, 0.012 * G.scale * p.s, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); });
-      } });
-    }
-    capsule(G, add(P.chest, up, 0.04), add(P.chest, up, 0.1), 0.092, 0.092, J, false, -0.005);   // neck ring
-    const hc = add(P.head, up, 0.05), HR = 0.172;
-    ball(G, hc, HR, W, false, -0.01);
-    patch(G, hc, HR * 1.004, norm(add(fwd, up, -0.08)), right, up, 1.25, 0.72, (ctx, hl) => {
-      const xs = hl.map(p => p[0]), ys = hl.map(p => p[1]), g = ctx.createLinearGradient(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
-      g.addColorStop(0, '#7fe9ff'); g.addColorStop(0.3, '#1c6f9c'); g.addColorStop(0.62, '#0b1d38'); g.addColorStop(1, '#c98a2b'); return g;
-    }, -0.04);
-    patch(G, hc, HR * 1.008, norm(add(add(fwd, up, 0.22), right, 0.45)), right, up, 0.2, 0.1, 'rgba(255,255,255,.7)', -0.045);
   },
   /* the original stick figure */
   stick(G) {
@@ -691,5 +686,5 @@ function muscleMap(pri = [], sec = []) {
   return `<svg viewBox="0 0 136 110" class="mmap" role="img" aria-label="Muscles worked">${fig(true, 2)}${fig(false, 74)}</svg>`;
 }
 
-Object.assign(window, { MOTIONS, MOVES, moveFor, hotGroups, muscleMap, animateFigure, drawFigure, motionBox: box, motionDebug: { skeleton, poseAt, holdBell }, setFigureSkin: n => { if (SKINS[n]) skin = n; } });
+Object.assign(window, { MOTIONS, MOVES, moveFor, hotGroups, muscleMap, animateFigure, drawFigure, motionBox: box, motionDebug: { skeleton, poseAt, holdBell, restJoints }, setFigureSkin: n => { if (SKINS[n] || PILOTS[n]) { skin = n; loadPilot(n); } }, loadPilot });
 })();
