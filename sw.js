@@ -3,7 +3,7 @@
   A new version downloads in the background, then waits until the user taps "Update" in the app,
   so a page never runs a mix of old and new files.
 */
-const VERSION = '0.7.0';
+const VERSION = '0.7.1';
 const CACHE = 'ironsignal-' + VERSION;
 const SHELL = ['./', './index.html', './styles.css', './app.js', './motion.js', './player.js', './fig3d.js', './art/push.jpg', './art/kettlebell.jpg', './art/bjj.jpg', './art/tkd.jpg', './art/stretch.jpg', './art/weigh.jpg', './art/food.jpg', './art/water.jpg', './art/supps.jpg', './art/rest.jpg', './models/pilot_m.glb', './models/pilot_f.glb', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './vendor/zxing-browser.min.js'];

@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.7.1';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -634,8 +634,8 @@ function macroTargets() {
 function calorieCard(d, onFood) {
   const t = dayTotals(d), tg = state.targets;
   const left = tg.kcal - t.kcal, pctK = clamp(t.kcal / tg.kcal * 100, 0, 100);
-  return `<div class="card${onFood ? '' : ' tap art'}" ${onFood ? '' : 'data-act="goFood"' + artBg('food')}>
-    ${onFood ? '' : '<div class="quest">Fuel</div>'}
+  return `<div class="card art${onFood ? '' : ' tap'}" ${onFood ? '' : 'data-act="goFood"'}${artBg('food')}>
+    <div class="quest">Fuel</div>
     <div class="row between"><div class="big ${left < 0 ? 'warn' : 'gradtext'}">${fmtNum(Math.abs(left))}<span class="unit">kcal ${left >= 0 ? 'left' : 'over'}</span></div>
       <button class="icon" style="font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:99px;width:30px;height:30px;padding:0" data-act="sheetEnergy" aria-label="How the target works">i</button></div>
     <div class="bar ${left < 0 ? 'over' : ''}"><i style="width:${pctK}%"></i></div>
@@ -680,9 +680,12 @@ function artOf(x) {
   const name = x.kind === 'sport' ? (/taekwondo|tkd/i.test(x.sport || x.name) ? 'tkd' : /bjj|jiu/i.test(x.sport || x.name) ? 'bjj' : '') : ART[x.kind];
   return name || '';
 }
-const ART_AT = { water: '84% 18%', supps: '82% 20%', rest: '84% 22%', weigh: '80% 12%', food: '80% 28%', push: '72% 35%', kettlebell: '78% 20%', bjj: '80% 22%', tkd: '72% 28%', stretch: '76% 30%' }; // where the figure sits in each picture
+const ART_AT = { water: '100% 14%', supps: '82% 20%', rest: '84% 22%', weigh: '80% 12%', food: '80% 28%', push: '72% 35%', kettlebell: '78% 20%', bjj: '80% 22%', tkd: '72% 28%', stretch: '76% 30%' }; // where the figure sits in each picture
 /* the quest card shows the next task; a day with nothing that counts as training shows the rest-day scene */
 const todayArt = (items, next, sport) => artOf(next || sport) || (items.some(x => x.counts) ? '' : 'rest');
+const KIND_LABEL = { kb: 'Kettlebell', cal: 'Calisthenics', warmup: 'Warm-up', mobility: 'Mobility' };
+/* the class card shows today's class if one is planned, otherwise jiu-jitsu */
+const sportArt = () => artOf(planItems(todayStr()).find(x => x.kind === 'sport')) || 'bjj';
 const artBg = name => name ? ` style="background-image:url(art/${name}.jpg);background-position:${ART_AT[name] || '78% 28%'}"` : '';
 /* day 1 is the first day anything was logged */
 function dayNumber(d) {
@@ -822,12 +825,12 @@ function viewFood() {
     <button class="icon" data-act="foodDay" data-d="1" ${d >= todayStr() ? 'disabled' : ''}>›</button></div>
   ${calorieCard(d, true)}
   ${macroCard(d)}
-  <div class="card"><div class="row between"><h2 style="margin:0">Meals</h2>${list.length ? '<button class="sm ghost" data-act="mealSave">+ Save as meal</button>' : ''}</div>
+  <div class="card"><div class="quest">Saved meals</div><div class="row between"><h2 style="margin:0">Meals</h2>${list.length ? '<button class="sm ghost" data-act="mealSave">+ Save as meal</button>' : ''}</div>
     ${state.meals.length ? `<div class="chips" style="margin-top:10px">${state.meals.map(m => `<button class="chip" data-act="mealOpen" data-id="${m.id}">${esc(m.name)} <span class="sub">${fmtNum(mealTotals(m).kcal)}</span></button>`).join('')}</div>`
       : '<p class="small" style="margin-bottom:0">Save foods you eat together (your usual breakfast, a post-BJJ shake) and add them again in one tap.</p>'}
   </div>
   ${state.recent.length ? `<div class="card"><h2>Recent foods</h2><div class="chips">${state.recent.slice(0, 14).map((r, i) => `<button class="chip" data-act="recentAdd" data-i="${i}">${esc(r.name.length > 28 ? r.name.slice(0, 27) + '…' : r.name)}</button>`).join('')}</div></div>` : ''}
-  <div class="card"><h2>Logged</h2>
+  <div class="card"><div class="quest">Today's log</div><h2>Logged</h2>
     ${list.length ? `<div class="list">${list.map(e => `<div class="item"><div class="grow tapline" data-act="foodInfo" data-id="${e.id}"><div class="name">${esc(e.name)}</div>
       <div class="small">${e.grams ? fmtNum(e.grams) + ' g · ' : ''}${fmtNum(e.kcal)} kcal · ${fmtNum(e.p)} g protein</div></div>
       <button class="icon" data-act="delFood" data-id="${e.id}" aria-label="Delete">×</button></div>`).join('')}</div>` : '<p class="sub">Nothing logged yet.</p>'}
@@ -849,17 +852,21 @@ function viewTrain() {
   const recent = [...state.sessions].sort((a, b) => b.ts - a.ts).slice(0, 12);
   return `
   <h1>Train</h1><p class="sub">This week</p>
-  <div class="card">${weekStrip()}</div>
+  <div class="card"><div class="quest">Week</div>${weekStrip()}</div>
   ${notes.length ? `<div class="card"><h2>Progression</h2>${notes.map(n => `<div class="msg ${n.type === 'pain' ? 'warn' : 'good'}">${esc(n.text)}
     ${n.type === 'level' ? `<div style="margin-top:8px"><button class="sm primary" data-act="levelUp" data-ex="${n.ex.id}">Level up</button></div>` : ''}</div>`).join('')}</div>` : ''}
-  <div class="card"><h2>Workouts</h2><div class="list">
-    ${workouts().map(t => `<div class="item"><div class="grow"><div class="name">${esc(t.name)}${isDone(todayStr(), t.id) ? ` <span class="tag good">${I.check}done today</span>` : ''}</div>
-      <div class="small">${t.exercises.length} exercises${t.kind === 'kb' || t.kind === 'cal' ? ` · ${t.rounds} rounds · past days via Start > Log without timer` : ''}</div></div>
-      ${t.kind === 'warmup' ? (isDone(todayStr(), t.id) ? `<button class="sm ghost" data-act="undoQuick" data-tpl="${t.id}">Undo</button>` : `<button class="sm" data-act="quickDone" data-tpl="${t.id}">Mark done</button>`)
-        : `<button class="sm ${isDone(todayStr(), t.id) ? '' : 'primary'}" data-act="startSession" data-tpl="${t.id}" data-rounds="${t.rounds}">${isDone(todayStr(), t.id) ? 'Again' : 'Start'}</button>`}</div>`).join('')}
-    <div class="item"><div class="grow"><div class="name">BJJ, Taekwondo or other class</div><div class="small">Today or a past day</div></div><button class="sm" data-act="sport" data-type="">Log</button></div>
-  </div></div>
-  <div class="card"><h2>Recent sessions</h2>
+  ${workouts().map(t => { const done = isDone(todayStr(), t.id); return `<div class="card art tall"${artBg(ART[t.kind])}>
+    <div class="quest">${KIND_LABEL[t.kind] || 'Workout'}${done ? ' · cleared' : ''}</div>
+    <div class="row between"><div class="grow"><h2 style="margin:0">${esc(t.name)}${done ? ` <span class="tag good">${I.check}done today</span>` : ''}</h2>
+      <div class="small">${t.exercises.length} exercises${t.kind === 'kb' || t.kind === 'cal' ? ` · ${t.rounds} rounds` : ''}</div></div>
+      ${t.kind === 'warmup' ? (done ? `<button class="sm ghost" data-act="undoQuick" data-tpl="${t.id}">Undo</button>` : `<button class="sm" data-act="quickDone" data-tpl="${t.id}">Mark done</button>`)
+        : `<button class="sm ${done ? '' : 'primary'}" data-act="startSession" data-tpl="${t.id}" data-rounds="${t.rounds}">${done ? 'Again' : 'Start'}</button>`}</div>
+    ${t.kind === 'kb' || t.kind === 'cal' ? '<div class="small" style="margin-top:6px">Past days: Start, then Log without timer</div>' : ''}
+  </div>`; }).join('')}
+  <div class="card art tall"${artBg(sportArt())}><div class="quest">Class</div>
+    <div class="row between"><div class="grow"><h2 style="margin:0">BJJ, Taekwondo or other class</h2><div class="small">Today or a past day</div></div><button class="sm" data-act="sport" data-type="">Log</button></div>
+  </div>
+  <div class="card"><div class="quest">History</div><h2>Recent sessions</h2>
     ${recent.length ? `<div class="list">${recent.map(s => `<div class="item"><div class="grow"><div class="name">${esc(s.name)} ${s.pain ? '<span class="tag" style="color:var(--warn)">pain</span>' : ''}</div>
       <div class="small">${fmtDay(s.date)}${s.rounds ? ` · ${s.rounds} rounds` : ''}${s.bell ? ` · ${s.bell} ${state.bellUnit}` : ''}${s.minutes ? ` · ${s.minutes} min` : ''}${s.volume ? ` · ${fmtNum(s.volume)} ${state.bellUnit} vol` : ''}${s.rpe ? ` · RPE ${s.rpe}` : ''}</div>
       ${s.notes ? `<div class="small">${esc(s.notes)}</div>` : ''}</div>
@@ -1048,10 +1055,10 @@ function viewProgress() {
   const since7 = addDays(todayStr(), -7), s7 = state.sessions.filter(s => s.date > since7);
   return `
   <h1>Progress</h1>
-  <div class="card"><div class="row between"><h2 style="margin:0">Weight</h2>
+  <div class="card"><div class="quest">Trend</div><div class="row between"><h2 style="margin:0">Weight</h2>
     <div class="chips">${[[30, '30d'], [90, '90d'], [0, 'All']].map(([v, l]) => `<button class="chip ${ui.chartDays === v ? 'on' : ''}" data-act="chartDays" data-v="${v}">${l}</button>`).join('')}</div></div>
     ${chartSvg(ui.chartDays)}</div>
-  <div class="card"><div class="three">
+  <div class="card art dim"${artBg('weigh')}><div class="quest">Stats</div><div class="three">
     <div><div class="sub">Start</div><div class="mid">${fmtNum(toDisp(p.startKg), 1)}</div></div>
     <div><div class="sub">Trend now</div><div class="mid">${fmtNum(toDisp(kg), 1)}</div></div>
     <div><div class="sub">Change</div><div class="mid ${kg < p.startKg ? 'good' : ''}">${Math.abs(kg - p.startKg) < 0.05 ? '' : kg < p.startKg ? '−' : '+'}${fmtNum(Math.abs(toDisp(kg - p.startKg)), 1)}</div></div>
@@ -1062,7 +1069,7 @@ function viewProgress() {
     <div><div class="sub">${fmtNum(toDisp(p.goalKg), 0)} ${bodyUnit()} by</div><div class="mid" style="font-size:15px">${eta(p.goalKg)}</div></div>
   </div><p class="small">Units: ${bodyUnit()}. Dates are projections at your current pace.</p></div>
 
-  <div class="card"><h2>Energy balance</h2>
+  <div class="card"><div class="quest">Energy</div><h2>Energy balance</h2>
     <div class="row between"><span>Formula estimate of daily burn</span><b>${fmtNum(r50(formulaTdee()))} kcal</b></div>
     <div class="row between" style="margin-top:6px"><span>Measured from your data</span><b>${ad ? fmtNum(r50(ad.tdee)) + ' kcal' : '-'}</b></div>
     <div class="row between" style="margin-top:6px"><span>Your target</span><b>${fmtNum(state.targets.kcal)} kcal · ${state.targets.protein} g protein</b></div>
@@ -1092,7 +1099,8 @@ function viewProgress() {
 function viewMe() {
   const p = state.profile, tg = state.targets;
   return `
-  <h1>${esc(p.name)}</h1><p class="sub">${fmtNum(p.heightCm)} cm · born ${p.birthYear} · goal ${wFmt(p.goalKg, 0)}</p>
+  <div class="card art tall hero"${artBg('rest')}><div class="quest">Player</div>
+    <div class="daybig" style="margin:0">${esc(p.name)}</div><p class="sub" style="margin:4px 0 0">${fmtNum(p.heightCm)} cm · born ${p.birthYear} · goal ${wFmt(p.goalKg, 0)}</p></div>
   <div class="card"><div class="list">
     <div class="item"><div class="grow"><div class="name">Profile and goal</div><div class="small">Weight goal, pace, activity, units</div></div><button class="sm" data-act="sheetProfile">Edit</button></div>
     <div class="item"><div class="grow"><div class="name">Daily targets</div><div class="small">${fmtNum(tg.kcal)} kcal · ${tg.protein} g protein (${tg.source})</div></div><button class="sm" data-act="sheetTargets">Edit</button></div>
@@ -1102,7 +1110,7 @@ function viewMe() {
     <div class="item"><div class="grow"><div class="name">Food lookup keys</div><div class="small">USDA key${state.keys.usda ? ' set' : ': using demo key'}${state.keys.anthropic ? ' · Claude on' : ''}</div></div><button class="sm" data-act="sheetKeys">Edit</button></div>
     <div class="item"><div class="grow"><div class="name">Demo pilot</div><div class="small">Who shows you the exercises</div></div><div class="row" style="gap:6px"><button class="sm ${state.skin === 'pilot_m' ? 'primary' : ''}" data-act="pilot" data-v="pilot_m">Guy</button><button class="sm ${state.skin === 'pilot_f' ? 'primary' : ''}" data-act="pilot" data-v="pilot_f">Girl</button></div></div>
   </div></div>
-  <div class="card"><h2>Data</h2>
+  <div class="card"><div class="quest">Backup</div><h2>Data</h2>
     <p class="small">All your data is stored only in this browser on this device. Nobody else can see it, including whoever shared this app with you. Back it up now and then.${state.meta.lastBackup ? ` Last backup: ${fmtDay(state.meta.lastBackup)}.` : ''}</p>
     <div class="row wrap"><button class="sm primary" data-act="exportData">Export backup</button><button class="sm" data-act="importData">Import backup</button><button class="sm danger" data-act="resetAll">Erase everything</button></div>
   </div>
