@@ -194,8 +194,9 @@ ol.cues { margin: 0; padding-left: 20px; } ol.cues li { margin: 6px 0; }
 .pl-fig .howto { position: absolute; left: 10px; bottom: 10px; color: var(--accent); padding: 9px 14px; font-size: 13px; }
 .fig-box { position: relative; border-radius: 20px; background: var(--card); border: 1px solid var(--line); overflow: hidden; cursor: grab; }
 .pl-fig { cursor: grab; }
-[data-fig] .hint { position: absolute; right: 10px; top: 10px; font-size: 11px; color: var(--muted); background: rgba(0, 0, 0, .35); padding: 3px 9px; border-radius: 99px; pointer-events: none; transition: opacity .4s; }
-[data-fig].dragged .hint { opacity: 0; }
+[data-fig] .hint { position: absolute; right: 10px; bottom: 14px; animation: hintout .6s 4s forwards; font-size: 11px; color: var(--muted); background: rgba(0, 0, 0, .35); padding: 3px 9px; border-radius: 99px; pointer-events: none; transition: opacity .4s; }
+[data-fig].dragged .hint { opacity: 0; animation: none; }
+@keyframes hintout { to { opacity: 0; } }
 .pl-target { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 10px; }
 .pl-target .pl-num { text-align: center; }
 .pl-reps { font: 800 clamp(64px, 22vw, 104px)/0.9 var(--display); letter-spacing: -0.05em; }

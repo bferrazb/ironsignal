@@ -3,7 +3,7 @@
   A new version downloads in the background, then waits until the user taps "Update" in the app,
   so a page never runs a mix of old and new files.
 */
-const VERSION = '0.9.0';
+const VERSION = '0.9.1';
 const CACHE = 'ironsignal-' + VERSION;
 const SHELL = ['./', './index.html', './styles.css', './app.js', './motion.js', './player.js', './fig3d.js', './art/bjj.jpg', './art/girl-bjj.jpg', './art/food.jpg', './art/girl-food.jpg', './art/kettlebell.jpg', './art/girl-kettlebell.jpg', './art/push.jpg', './art/girl-push.jpg', './art/rest.jpg', './art/girl-rest.jpg', './art/stretch.jpg', './art/girl-stretch.jpg', './art/stretch-bjj.jpg', './art/girl-stretch-bjj.jpg', './art/stretch-tkd.jpg', './art/girl-stretch-tkd.jpg', './art/supps.jpg', './art/girl-supps.jpg', './art/tkd.jpg', './art/girl-tkd.jpg', './art/water.jpg', './art/girl-water.jpg', './art/weigh.jpg', './art/girl-weigh.jpg', './models/pilot_b.glb', './models/pilot_a.glb', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './vendor/zxing-browser.min.js'];
