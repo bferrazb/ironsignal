@@ -106,7 +106,7 @@ async def done_rule(browser):
     }""")
     check('done: circuit fills the kettlebell slot', r['kbDone'], json.dumps(r))
     check('done: warm-up ticked on Today', r['warmDone'])
-    check('done: next up moves to Stretching', r['next'] == 'Stretching', r['next'])
+    check('done: next up moves to the stretch', r['next'] == 'Deep stretch', r['next'])
     check('done: week strip agrees (1 of 2 counted: kettlebell done, BJJ not yet)', r['strip'] == '1/2', r['strip'])
     await page.click('[data-act=tab][data-tab=train]')
     txt = await page.inner_text('#view')
@@ -127,7 +127,7 @@ SCREENS = """async () => {
     'coach notes': () => sheetCoach(), 'supplements today': () => sheetSuppsToday(), 'plan today': () => sheetTrainToday(),
   };
   for (const [k, f] of Object.entries(sheets)) { await go('sheet ' + k, f); closeSheet(); }
-  for (const id of ['warmup', 'kb', 'kbx', 'cal', 'stretch']) { await go('workout ' + id, () => sheetSession(id, tplById(id).rounds)); closeSheet(); }
+  for (const id of ['warmup', 'kb', 'kbx', 'cal', 'tkd-legs', 'mob-bjj', 'mob-tkd', 'stretch']) { await go('workout ' + id, () => sheetSession(id, tplById(id).rounds)); closeSheet(); }
   return out;
 }"""
 
@@ -173,13 +173,17 @@ async def keeps_old_save(browser):
     await page.reload()
     await page.wait_for_timeout(200)
     new = await page.evaluate("JSON.parse(localStorage.getItem('ironsignal.v1'))")
-    for k in ['profile', 'targets', 'weights', 'sessions', 'supplements', 'suppLog', 'water', 'meals', 'levels', 'bells', 'keys', 'plan', 'recent']:
+    for k in ['profile', 'targets', 'weights', 'sessions', 'supplements', 'suppLog', 'water', 'meals', 'levels', 'bells', 'keys', 'recent']:
         check(f'upgrade: {k} unchanged', new.get(k) == old.get(k))
     today_old = {d: [{k: v for k, v in e.items()} for e in L] for d, L in old['food'].items()}
     check('upgrade: food log unchanged', new['food'] == today_old)
     check('upgrade: workouts now come from the app, not the save', 'templates' not in new and new.get('edits') == {})
     backup = await page.evaluate("localStorage.getItem('ironsignal.v1.before-0.5')")
     check('upgrade: untouched copy of the old save kept', backup is not None and json.loads(backup) == old)
+    plan = {d: [x['tpl'] for x in new['plan'][d]['am']] for d in new['plan']}
+    check('upgrade: BJJ days get leg strength and the BJJ stretch', all(plan[d][-2:] == ['tkd-legs', 'mob-bjj'] for d in '135'), json.dumps(plan))
+    check('upgrade: Taekwondo day gets the moving stretch and no leg strength', 'mob-tkd' in plan['4'] and 'tkd-legs' not in plan['4'])
+    check('upgrade: off days get leg strength and the deep stretch', all(plan[d][-2:] == ['tkd-legs', 'stretch'] for d in '26') and plan['0'] == ['stretch'])
     r = await page.evaluate("""() => { const it = planItems(todayStr()); return { done: it.filter(x => x.done).map(x => x.name), next: it.find(x => !x.done)?.name }; }""")
     check("upgrade: today's warm-up and Strength still show as done", 'Warm-up' in r['done'] and 'Kettlebell strength' in r['done'], json.dumps(r))
     await page.reload()
@@ -239,6 +243,8 @@ async def pilot_switch(browser):
     await page.click('[data-act=pilot][data-v=pilot_f]')
     check('pilot: the switch picks the Girl pilot', await page.evaluate("state.skin") == 'pilot_f')
     await page.reload(); await page.wait_for_timeout(200)
+    check('plan: no workout twice on one day', await page.evaluate("Object.values(dayStretches({ meta: {}, plan: examplePlan() }).plan).every(d => new Set(d.am.map(x => x.tpl)).size === d.am.length)"))
+    check('moves: every exercise in every workout has its own demo and tips', await page.evaluate("WORKOUTS.flatMap(t => t.exercises.flatMap(e => e.ladder || (e.variants ? e.variants.map(v => v.name) : [e.name]))).every(n => { const m = moveFor(n); return m && MOTIONS[m.m] && m.m !== 'stretch'; })"))
     check('pilot: the choice stays after reopening the app', await page.evaluate("state.skin") == 'pilot_f')
     await page.evaluate("state.skin = 'astronaut'; state.meta.egg = true; save()")
     await page.reload(); await page.wait_for_timeout(200)
