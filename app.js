@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.6.0';
+const APP_VERSION = '0.7.0';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -618,7 +618,7 @@ const GLASS = 250;
 const wtr = ml => imperial() ? `${fmtNum(ml / 29.57)} oz` : `${fmtNum(ml / 1000, ml % 1000 ? 2 : 1)} L`;
 function waterCard(d) {
   const ml = state.water[d] || 0, tg = waterTarget(), n = Math.ceil(tg / GLASS), had = Math.floor(ml / GLASS);
-  return `<div class="card water">
+  return `<div class="card water art"${artBg('water')}><div class="quest">Hydrate</div>
     <div class="row between"><div class="row" style="gap:8px"><span class="wico">${I.drop}</span><div><b class="mid">${wtr(ml)}</b><span class="sub"> / ${wtr(tg)}</span></div></div>
       <div class="row" style="gap:6px"><button class="sm" data-act="water" data-v="-1" aria-label="Remove a glass" ${ml ? '' : 'disabled'}>−</button><button class="sm water-add" data-act="water" data-v="1">+ Glass</button></div></div>
     <div class="glasses">${Array.from({ length: n }, (_, i) => `<i class="${i < had ? 'on' : ''}"></i>`).join('')}</div>
@@ -634,7 +634,8 @@ function macroTargets() {
 function calorieCard(d, onFood) {
   const t = dayTotals(d), tg = state.targets;
   const left = tg.kcal - t.kcal, pctK = clamp(t.kcal / tg.kcal * 100, 0, 100);
-  return `<div class="card${onFood ? '' : ' tap'}" ${onFood ? '' : 'data-act="goFood"'}>
+  return `<div class="card${onFood ? '' : ' tap art'}" ${onFood ? '' : 'data-act="goFood"' + artBg('food')}>
+    ${onFood ? '' : '<div class="quest">Fuel</div>'}
     <div class="row between"><div class="big ${left < 0 ? 'warn' : 'gradtext'}">${fmtNum(Math.abs(left))}<span class="unit">kcal ${left >= 0 ? 'left' : 'over'}</span></div>
       <button class="icon" style="font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:99px;width:30px;height:30px;padding:0" data-act="sheetEnergy" aria-label="How the target works">i</button></div>
     <div class="bar ${left < 0 ? 'over' : ''}"><i style="width:${pctK}%"></i></div>
@@ -672,6 +673,22 @@ function macroCard(d) {
 }
 /* The one place that decides what today's plan is, what is done, and what counts toward the day.
    Warm-up, stretching and anything marked optional never count. Either kettlebell workout fills a kettlebell slot. */
+/* painted card art (art/*.jpg): which picture goes with which kind of task */
+const ART = { kb: 'kettlebell', cal: 'push', warmup: 'push', mobility: 'stretch' };
+function artOf(x) {
+  if (!x) return '';
+  const name = x.kind === 'sport' ? (/taekwondo|tkd/i.test(x.sport || x.name) ? 'tkd' : /bjj|jiu/i.test(x.sport || x.name) ? 'bjj' : '') : ART[x.kind];
+  return name || '';
+}
+const ART_AT = { water: '84% 18%', supps: '82% 20%', rest: '84% 22%', weigh: '80% 12%', food: '80% 28%', push: '72% 35%', kettlebell: '78% 20%', bjj: '80% 22%', tkd: '72% 28%', stretch: '76% 30%' }; // where the figure sits in each picture
+/* the quest card shows the next task; a day with nothing that counts as training shows the rest-day scene */
+const todayArt = (items, next, sport) => artOf(next || sport) || (items.some(x => x.counts) ? '' : 'rest');
+const artBg = name => name ? ` style="background-image:url(art/${name}.jpg);background-position:${ART_AT[name] || '78% 28%'}"` : '';
+/* day 1 is the first day anything was logged */
+function dayNumber(d) {
+  const first = [state.weights[0]?.date, state.sessions[0]?.date, Object.keys(state.food || {}).sort()[0]].filter(Boolean).sort()[0];
+  return first ? Math.max(1, Math.round((parseD(d) - parseD(first)) / 864e5) + 1) : 1;
+}
 function planItems(d) {
   const plan = state.plan[parseD(d).getDay()] || { am: [], pm: '' };
   const items = plan.am.map(it => ({ it, t: tplById(it.tpl) })).filter(x => x.t).map(({ it, t }) => {
@@ -708,20 +725,21 @@ function viewToday() {
   ui.foodDate = d;
   return `
   <div class="row between"><div class="sub">${fmtDay(d)}</div>${k ? `<span class="pill hot">${I.flame}${k}-day streak</span>` : ''}</div>
-  <div class="row between" style="margin-top:2px"><h1>Hi ${esc(p.name)}</h1>
+  <div class="row between" style="margin-top:2px"><div class="daybig">Day ${dayNumber(d)}<small>${esc(p.name)}</small></div>
     <span class="pill sig">${I.wave}${sport ? esc(sport.sport) + ' day' : items.some(x => x.counts) ? 'Training day' : 'Rest day'}</span></div>
 
   ${parseD(d).getDay() === 0 && recapReady() ? recapCard() : ''}
-  <div class="card row between" style="padding:12px 16px">
+  <div class="card art"${artBg('weigh')}><div class="quest">Weigh-in</div><div class="row between">
     <div><div class="sub">Trend</div><div class="mid">${last ? fmtNum(toDisp(last.trend), 1) : '-'}<span class="unit">${bodyUnit()}</span></div>
       <div class="small">${rate == null ? 'Pace after a week' : `${rate >= 0 ? '−' : '+'}${fmtNum(toDisp(Math.abs(rate)), 2)} ${bodyUnit()}/wk`}</div></div>
     ${todayW && !ui.editW ? `<button class="ghost" style="text-align:right" data-act="editWeight"><div class="sub">Today</div><div class="mid">${fmtNum(toDisp(todayW.kg), 1)}<span class="unit">${bodyUnit()}</span></div></button>`
       : `<div class="row" style="gap:6px;width:56%"><input id="wIn" inputmode="decimal" placeholder="${bodyUnit()} today" value="${todayW ? +toDisp(todayW.kg).toFixed(1) : ''}"><button class="sm primary" data-act="logWeight">Log</button></div>`}
-  </div>
+  </div></div>
 
   ${calorieCard(d)}
 
-  <div class="card">
+  <div class="card art${todayArt(items, next, sport) ? ' tall' : ''}"${artBg(todayArt(items, next, sport))}>
+    <div class="quest">${next ? 'Daily quest' : items.length ? 'Quests cleared' : 'Rest day'}</div>
     <div class="row between"><h2 style="margin:0">${next ? 'Next up' : items.length ? 'All done today' : 'Rest day'}</h2>
       ${items.length ? `<button class="sm ghost" data-act="planToday">${doneN}/${items.length} · Plan</button>` : ''}</div>
     ${next ? `<div class="list" style="margin-top:6px">${planItemRow(next)}</div>`
@@ -739,7 +757,7 @@ function viewToday() {
 function sheetSuppsToday() {
   openSheet(() => {
     const d = todayStr(), sl = state.suppLog[d] || {};
-    return `<h2>Supplements today</h2>${state.supplements.length ? `<div class="list">
+    return `<div class="card art banner"${artBg('supps')}><div class="quest">Daily stack</div><h2 style="margin:0">Supplements today</h2></div>${state.supplements.length ? `<div class="list">
     ${state.supplements.map(s => {
       const c = sl[s.id] || 0;
       return `<div class="item"><div class="grow"><div class="name">${esc(s.name)} ${s.optional ? '<span class="tag">optional</span>' : ''}</div><div class="small">${esc(s.dose)}</div></div>
@@ -872,8 +890,8 @@ function chartSvg(days) {
   const path = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.date).toFixed(1)},${Y(toDisp(p.trend)).toFixed(1)}`).join('');
   const lab = d => parseD(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight chart">
-    ${grid}${line(goal, '#34f5a6', 'goal')}${ms ? line(ms, '#38d9f5', 'milestone') : ''}
-    <defs><linearGradient id="tg" x1="0" x2="1"><stop offset="0" stop-color="#34f5a6"/><stop offset="1" stop-color="#38d9f5"/></linearGradient></defs>
+    ${grid}${line(goal, '#17cfc0', 'goal')}${ms ? line(ms, '#6fe9dc', 'milestone') : ''}
+    <defs><linearGradient id="tg" x1="0" x2="1"><stop offset="0" stop-color="#17cfc0"/><stop offset="1" stop-color="#6fe9dc"/></linearGradient></defs>
     ${dots}<path d="${path}" fill="none" stroke="url(#tg)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
     <text x="${L}" y="${H - 6}" fill="#9aa1ae" font-size="10">${lab(x0)}</text>
     <text x="${W - R}" y="${H - 6}" fill="#9aa1ae" font-size="10" text-anchor="end">${lab(pts.at(-1).date)}</text></svg>
