@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.7.1';
+const APP_VERSION = '0.8.0';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -84,19 +84,53 @@ const WORKOUTS = deepFreeze([
       { id: 'c-core', min: 8, reps: 12, level: 0, ladder: ['Dead bugs', 'Lying leg raises', 'Lying leg raises, slow lower'] },
       { id: 'c-hollow', min: 20, reps: 40, unit: 'sec', level: 0, ladder: ['Tuck hollow hold', 'Single-leg hollow hold', 'Hollow hold', 'Hollow hold, arms overhead'] },
     ] },
-  { id: 'stretch', name: 'Stretching', kind: 'mobility', rounds: 1, restEx: 5, restRound: 0,
-    note: 'A full-body routine from yoga and taekwondo warm-downs. Breathe slowly and ease deeper on each breath out. Never bounce or force it.',
+  { id: 'tkd-legs', name: 'Taekwondo leg strength', kind: 'legs', rounds: 2, restEx: 10, restRound: 60,
+    note: 'Slow control for higher, cleaner kicks. Hold a chair or a wall. Start with 2 rounds and 15 second holds, then build to 3 rounds and 30 seconds. Skip it on Taekwondo days so your legs are fresh.',
     exercises: [
-      { id: 'st-fold', name: 'Standing forward fold', reps: 40, unit: 'sec' },
-      { id: 'st-wide', name: 'Wide-leg forward fold', reps: 40, unit: 'sec' },
-      { id: 'st-tri', name: 'Triangle pose', reps: 30, unit: 'sec', side: 'each side' },
-      { id: 'st-lunge', name: 'Low lunge hip stretch', reps: 30, unit: 'sec', side: 'each side' },
-      { id: 'st-quad', name: 'Standing quad stretch', reps: 30, unit: 'sec', side: 'each side' },
-      { id: 'st-seat', name: 'Seated forward fold', reps: 40, unit: 'sec' },
-      { id: 'st-fly', name: 'Butterfly stretch', reps: 40, unit: 'sec' },
-      { id: 'st-cross', name: 'Cross-body shoulder stretch', reps: 30, unit: 'sec', side: 'each side' },
-      { id: 'st-otri', name: 'Overhead tricep stretch', reps: 30, unit: 'sec', side: 'each side' },
-      { id: 'st-child', name: 'Child pose', reps: 45, unit: 'sec' },
+      { id: 'tl-front', name: 'Front leg raise hold', reps: 15, unit: 'sec', side: 'each side' },
+      { id: 'tl-side', name: 'Side kicks', reps: 10, side: 'per leg', note: 'Slow and clean, through the chamber every time.' },
+      { id: 'tl-sidehold', name: 'Side kick hold', reps: 15, unit: 'sec', side: 'each side', note: 'This is the 10th kick, held.' },
+      { id: 'tl-round', name: 'Roundhouse chamber hold', reps: 15, unit: 'sec', side: 'each side' },
+      { id: 'tl-bal', name: 'Balance reaches', reps: 5, side: 'per leg', note: 'One rep = front, side and back.' },
+    ] },
+  { id: 'mob-bjj', name: 'BJJ day stretch', kind: 'mobility', rounds: 1, restEx: 5, restRound: 0,
+    note: 'Do it right before class. Short holds and easy movement for hips, shoulders, back and neck, so you feel loose without losing strength. Keep the shoulder moves gentle.',
+    exercises: [
+      { id: 'mb-hips', name: 'Hip circles', reps: 30, unit: 'sec' },
+      { id: 'mb-squat', name: 'Deep squat hold', reps: 30, unit: 'sec' },
+      { id: 'mb-rot', name: 'Lunge and rotate', reps: 30, unit: 'sec', side: 'each side', shoulder: true },
+      { id: 'mb-lunge', name: 'Low lunge hip stretch', reps: 25, unit: 'sec', side: 'each side' },
+      { id: 'mb-fly', name: 'Butterfly stretch', reps: 30, unit: 'sec' },
+      { id: 'mb-sh', name: 'Shoulder circles', reps: 30, unit: 'sec', shoulder: true },
+      { id: 'mb-cross', name: 'Cross-body shoulder stretch', reps: 20, unit: 'sec', side: 'each side', shoulder: true },
+      { id: 'mb-cat', name: 'Cat-cow', reps: 40, unit: 'sec' },
+      { id: 'mb-neck', name: 'Neck half circles', reps: 30, unit: 'sec' },
+    ] },
+  { id: 'mob-tkd', name: 'Taekwondo day stretch', kind: 'mobility', rounds: 1, restEx: 5, restRound: 0,
+    note: 'Do it right before class. All of it is moving, with no long holds, so your kicks keep their speed and your legs stay fresh.',
+    exercises: [
+      { id: 'mt-knee', name: 'Knee raises', reps: 30, unit: 'sec' },
+      { id: 'mt-front', name: 'Front leg swings', reps: 20, unit: 'sec', side: 'each side' },
+      { id: 'mt-side', name: 'Side leg swings', reps: 20, unit: 'sec', side: 'each side' },
+      { id: 'mt-back', name: 'Back leg swings', reps: 20, unit: 'sec', side: 'each side' },
+      { id: 'mt-open', name: 'Hip openers', reps: 40, unit: 'sec' },
+      { id: 'mt-lunge', name: 'Side lunges', reps: 40, unit: 'sec' },
+      { id: 'mt-kick', name: 'Slow front kicks', reps: 20, unit: 'sec', side: 'each side', note: 'Half height, slow, under control.' },
+    ] },
+  { id: 'stretch', name: 'Deep stretch', kind: 'mobility', rounds: 1, restEx: 5, restRound: 0,
+    note: 'For days without class. Longer holds for hamstrings, hips, glutes and shoulders. Breathe slowly and ease deeper on each breath out. Never bounce or force it.',
+    exercises: [
+      { id: 'st-fold', name: 'Standing forward fold', reps: 60, unit: 'sec' },
+      { id: 'st-wide', name: 'Wide-leg forward fold', reps: 60, unit: 'sec' },
+      { id: 'st-tri', name: 'Triangle pose', reps: 45, unit: 'sec', side: 'each side' },
+      { id: 'st-lunge', name: 'Low lunge hip stretch', reps: 60, unit: 'sec', side: 'each side' },
+      { id: 'st-quad', name: 'Standing quad stretch', reps: 45, unit: 'sec', side: 'each side' },
+      { id: 'st-seat', name: 'Seated forward fold', reps: 60, unit: 'sec' },
+      { id: 'st-fly', name: 'Butterfly stretch', reps: 60, unit: 'sec' },
+      { id: 'st-four', name: 'Figure four stretch', reps: 60, unit: 'sec', side: 'each side' },
+      { id: 'st-cross', name: 'Cross-body shoulder stretch', reps: 45, unit: 'sec', side: 'each side', shoulder: true },
+      { id: 'st-otri', name: 'Overhead tricep stretch', reps: 30, unit: 'sec', side: 'each side', shoulder: true },
+      { id: 'st-child', name: 'Child pose', reps: 60, unit: 'sec' },
     ] },
 ]);
 function deepFreeze(o) { Object.values(o).forEach(v => v && typeof v === 'object' && deepFreeze(v)); return Object.freeze(o); }
@@ -105,14 +139,29 @@ const tplById = id => workouts().find(t => t.id === id);
 /* the copy you edit in Me > Workouts: made on your first change */
 function editable(i) { const t = workouts()[i]; return (state.edits[t.id] ||= structuredClone(t)); }
 function examplePlan() {
-  const bjj = { am: [{ tpl: 'warmup' }, { tpl: 'kb', rounds: 1 }, { tpl: 'stretch' }], pm: 'BJJ' };
-  const full = { am: [{ tpl: 'warmup' }, { tpl: 'kbx', rounds: 5 }, { tpl: 'stretch' }], pm: '' };
+  const bjj = { am: [{ tpl: 'warmup' }, { tpl: 'kb', rounds: 1 }, { tpl: 'tkd-legs', rounds: 2 }, { tpl: 'mob-bjj', optional: 'Right before class' }], pm: 'BJJ' };
+  const full = { am: [{ tpl: 'warmup' }, { tpl: 'kbx', rounds: 5 }, { tpl: 'tkd-legs', rounds: 2 }, { tpl: 'stretch' }], pm: '' };
   return {
     0: { am: [{ tpl: 'stretch', optional: 'Optional: easy recovery stretch' }], pm: '' },
     1: structuredClone(bjj), 2: structuredClone(full), 3: structuredClone(bjj),
-    4: { am: [{ tpl: 'warmup' }, { tpl: 'kb', rounds: 2 }, { tpl: 'cal', rounds: 3, optional: 'Skip if doing Taekwondo tonight' }, { tpl: 'stretch' }], pm: 'Taekwondo (optional)' },
+    4: { am: [{ tpl: 'warmup' }, { tpl: 'kb', rounds: 2 }, { tpl: 'cal', rounds: 3, optional: 'Skip if doing Taekwondo tonight' }, { tpl: 'mob-tkd', optional: 'Right before class, if you go tonight' }, { tpl: 'stretch', optional: 'If you skip class' }], pm: 'Taekwondo (optional)' },
     5: structuredClone(bjj), 6: structuredClone(full),
   };
+}
+/* 0.8: a stretch for each kind of day, and leg strength away from Taekwondo days. Runs once on an older save,
+   and only touches days that still hold the plain stretch. */
+function dayStretches(s) {
+  if (s.meta.dayStretch) return s;
+  s.meta.dayStretch = true;
+  const tkd = Object.values(s.plan).some(p => /taekwondo|tkd/i.test(p.pm));
+  for (const pl of Object.values(s.plan)) {
+    const i = pl.am.findIndex(x => x.tpl === 'stretch'); if (i < 0 || pl.am.some(x => ['tkd-legs', 'mob-bjj', 'mob-tkd'].includes(x.tpl))) continue;
+    const trains = pl.am.some(x => ['kb', 'kbx', 'cal'].includes(x.tpl)), legs = tkd && trains ? [{ tpl: 'tkd-legs', rounds: 2 }] : [];
+    if (/bjj|jiu/i.test(pl.pm)) pl.am.splice(i, 1, ...legs, { tpl: 'mob-bjj', optional: 'Right before class' });
+    else if (/taekwondo|tkd/i.test(pl.pm)) pl.am.splice(i, 1, { tpl: 'mob-tkd', optional: /optional/i.test(pl.pm) ? 'Right before class, if you go tonight' : 'Right before class' }, ...(/optional/i.test(pl.pm) ? [{ tpl: 'stretch', optional: 'If you skip class' }] : []));
+    else if (!pl.pm) pl.am.splice(i, 0, ...legs);
+  }
+  return s;
 }
 function emptyPlan() { const p = {}; for (let i = 0; i < 7; i++) p[i] = { am: [], pm: '' }; return p; }
 function exampleSupplements() {
@@ -137,7 +186,7 @@ function blank() {
 let state = load();
 pruneLabels();
 save();
-if (state.skin !== 'pilot_f') state.skin = 'pilot_m'; // older saves had a dummy or an astronaut
+if (!['pilot_f', 'pilot_b'].includes(state.skin)) state.skin = 'pilot_m'; // older saves had a dummy or an astronaut
 delete state.meta.egg;
 setFigureSkin(state.skin);
 /* full labels (extra nutrients, ingredients, allergens) are kept only for today's foods */
@@ -155,10 +204,10 @@ function load() {
     const raw = localStorage.getItem(STORE_KEY), s = JSON.parse(raw);
     if (s && s.v) {
       if (s.v < 2) localStorage.setItem(STORE_KEY + '.before-0.5', raw); // untouched copy, just in case
-      return upgrade(Object.assign(blank(), s));
+      return dayStretches(upgrade(Object.assign(blank(), s)));
     }
   } catch (e) { /* fall through */ }
-  return blank();
+  return dayStretches(blank());
 }
 /* Bring a save from an older version up to date. Before 0.5 every save held its own copy of each
    workout, so each workout change needed a fix-up. Those copies are dropped: workouts come from WORKOUTS. */
@@ -508,7 +557,7 @@ const I = {
   check: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   wave: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M2 11c1.5-4 3-4 4.5 0s3 4 4.5 0 2-2 4 0 3 5 7 6"/></svg>',
 };
-const isWork = s => s.kind && !['warmup', 'mobility'].includes(s.kind);
+const isWork = s => s.kind && !['warmup', 'mobility', 'legs'].includes(s.kind);
 function streak() {
   const days = new Set(state.sessions.filter(isWork).map(s => s.date));
   let d = todayStr(), n = 0;
@@ -672,9 +721,9 @@ function macroCard(d) {
   </div>`;
 }
 /* The one place that decides what today's plan is, what is done, and what counts toward the day.
-   Warm-up, stretching and anything marked optional never count. Either kettlebell workout fills a kettlebell slot. */
+   Warm-up, stretching, leg strength and anything marked optional never count. Either kettlebell workout fills a kettlebell slot. */
 /* painted card art (art/*.jpg): which picture goes with which kind of task */
-const ART = { kb: 'kettlebell', cal: 'push', warmup: 'push', mobility: 'stretch' };
+const ART = { kb: 'kettlebell', cal: 'push', warmup: 'push', mobility: 'stretch', legs: 'tkd' };
 function artOf(x) {
   if (!x) return '';
   const name = x.kind === 'sport' ? (/taekwondo|tkd/i.test(x.sport || x.name) ? 'tkd' : /bjj|jiu/i.test(x.sport || x.name) ? 'bjj' : '') : ART[x.kind];
@@ -683,7 +732,7 @@ function artOf(x) {
 const ART_AT = { water: '100% 14%', supps: '82% 20%', rest: '84% 22%', weigh: '80% 12%', food: '80% 28%', push: '72% 35%', kettlebell: '78% 20%', bjj: '80% 22%', tkd: '72% 28%', stretch: '76% 30%' }; // where the figure sits in each picture
 /* the quest card shows the next task; a day with nothing that counts as training shows the rest-day scene */
 const todayArt = (items, next, sport) => artOf(next || sport) || (items.some(x => x.counts) ? '' : 'rest');
-const KIND_LABEL = { kb: 'Kettlebell', cal: 'Calisthenics', warmup: 'Warm-up', mobility: 'Mobility' };
+const KIND_LABEL = { kb: 'Kettlebell', cal: 'Calisthenics', warmup: 'Warm-up', mobility: 'Mobility', legs: 'Leg strength' };
 /* the class card shows today's class if one is planned, otherwise jiu-jitsu */
 const sportArt = () => artOf(planItems(todayStr()).find(x => x.kind === 'sport')) || 'bjj';
 const artBg = name => name ? ` style="background-image:url(art/${name}.jpg);background-position:${ART_AT[name] || '78% 28%'}"` : '';
@@ -910,7 +959,7 @@ function exEntries(upto, strictBefore) {
   // one entry per completed exercise per session
   const out = [];
   for (const s of state.sessions) {
-    if (!s.ex || s.kind === 'mobility' || s.kind === 'warmup' || (upto && (strictBefore ? s.date > upto : s.date > upto))) continue;
+    if (!s.ex || s.kind === 'mobility' || s.kind === 'warmup' || s.kind === 'legs' || (upto && (strictBefore ? s.date > upto : s.date > upto))) continue;
     for (const e of s.ex) {
       const sets = e.done ? e.done.filter(Boolean).length : 0; if (!sets) continue;
       const t = tplById(s.tpl), te = t?.exercises.find(x => x.id === e.id);
@@ -1076,7 +1125,7 @@ function viewProgress() {
     <p class="small">${ad ? `Measured from ${ad.days} fully logged days and your weight trend.` : 'Needs about 2 to 3 weeks of weigh-ins plus 10 fully logged food days. After that, this number beats any formula.'}</p></div>
 
   <div class="card"><h2>Last 7 days</h2>
-    <div class="three"><div><div class="sub">Sessions</div><div class="mid">${s7.filter(s => !['warmup', 'mobility'].includes(s.kind)).length}</div></div>
+    <div class="three"><div><div class="sub">Sessions</div><div class="mid">${s7.filter(s => !['warmup', 'mobility', 'legs'].includes(s.kind)).length}</div></div>
     <div><div class="sub">Classes</div><div class="mid">${s7.filter(s => s.kind === 'sport').length}</div></div>
     <div><div class="sub">Avg kcal</div><div class="mid">${fmtNum(avg(loggedDays(7).map(x => x.kcal)))}</div></div></div></div>
 
@@ -1108,7 +1157,7 @@ function viewMe() {
     <div class="item"><div class="grow"><div class="name">Workouts</div><div class="small">Exercises, reps, rounds, kettlebells</div></div><button class="sm" data-act="sheetTemplates">Edit</button></div>
     <div class="item"><div class="grow"><div class="name">Supplements</div><div class="small">${state.supplements.length} on your checklist</div></div><button class="sm" data-act="sheetSupps">Edit</button></div>
     <div class="item"><div class="grow"><div class="name">Food lookup keys</div><div class="small">USDA key${state.keys.usda ? ' set' : ': using demo key'}${state.keys.anthropic ? ' · Claude on' : ''}</div></div><button class="sm" data-act="sheetKeys">Edit</button></div>
-    <div class="item"><div class="grow"><div class="name">Demo pilot</div><div class="small">Who shows you the exercises</div></div><div class="row" style="gap:6px"><button class="sm ${state.skin === 'pilot_m' ? 'primary' : ''}" data-act="pilot" data-v="pilot_m">Guy</button><button class="sm ${state.skin === 'pilot_f' ? 'primary' : ''}" data-act="pilot" data-v="pilot_f">Girl</button></div></div>
+    <div class="item"><div class="grow"><div class="name">Demo character</div><div class="small">Who shows you the exercises</div></div><div class="row" style="gap:6px"><button class="sm ${state.skin === 'pilot_m' ? 'primary' : ''}" data-act="pilot" data-v="pilot_m">Guy</button><button class="sm ${state.skin === 'pilot_f' ? 'primary' : ''}" data-act="pilot" data-v="pilot_f">Girl</button><button class="sm ${state.skin === 'pilot_b' ? 'primary' : ''}" data-act="pilot" data-v="pilot_b">Anime</button></div></div>
   </div></div>
   <div class="card"><div class="quest">Backup</div><h2>Data</h2>
     <p class="small">All your data is stored only in this browser on this device. Nobody else can see it, including whoever shared this app with you. Back it up now and then.${state.meta.lastBackup ? ` Last backup: ${fmtDay(state.meta.lastBackup)}.` : ''}</p>
@@ -1522,7 +1571,7 @@ const ACT = {
       <div class="sticky-foot row"><button class="danger grow" data-act="delFoodSheet" data-id="${e.id}">Delete</button><button class="primary grow" data-act="closeSheet">Close</button></div>`);
   },
   delFoodSheet(el) { ACT.delFood(el); closeSheet(); },
-  pilot(el) { state.skin = el.dataset.v === 'pilot_f' ? 'pilot_f' : 'pilot_m'; setFigureSkin(state.skin); save(); render(); },
+  pilot(el) { state.skin = el.dataset.v; setFigureSkin(state.skin); save(); render(); },
   goFood: () => { ui.tab = 'food'; ui.foodDate = todayStr(); render(); $('#scroll').scrollTop = 0; },
   tab: el => { ui.tab = el.dataset.tab; if (ui.tab === 'food') ui.foodDate = todayStr(); render(); $('#scroll').scrollTop = 0; },
   closeSheet: () => closeSheet(),
@@ -1710,7 +1759,7 @@ const ACT = {
         const data = JSON.parse(await inp.files[0].text());
         if (!data || !data.v || !Array.isArray(data.weights)) throw new Error('Not a IronSignal backup');
         if (state.profile && !confirm('Replace everything on this device with this backup?')) return;
-        state = upgrade(Object.assign(blank(), data)); save(); ui.tab = 'today'; render(); toast('Backup restored');
+        state = dayStretches(upgrade(Object.assign(blank(), data))); save(); ui.tab = 'today'; render(); toast('Backup restored');
       } catch (e) { toast(e.message || 'Could not read that file'); }
     };
     inp.click();

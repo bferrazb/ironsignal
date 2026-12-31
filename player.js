@@ -98,7 +98,7 @@ function plRender() {
     <button class="ghost full" style="margin-top:8px" data-act="plKeep">Keep going</button>
     <button class="danger full" style="margin-top:8px" data-act="plDiscard">Discard workout</button></div></div>` : ''}`;
   const fig = $('#plFig');
-  if (fig) { const mv = moveFor(exName(step.e, s.variants[step.e.id])); animateFigure(fig, mv.m, { hot: hotGroups(mv) }); }
+  if (fig) { const mv = moveFor(exName(step.e, s.variants[step.e.id])); animateFigure(fig, mv.m, { hot: hotGroups(mv), other: () => !!s.timer?.switched }); } // shows the other side once the timer says switch
   plTick();
 }
 

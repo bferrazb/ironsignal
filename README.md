@@ -67,7 +67,7 @@ GitHub Pages can take a few minutes to publish a change, so the banner may not a
 
 ## The 3D pilots
 
-The exercise demos are drawn by two rigged 3D models, `models/pilot_m.glb` and `models/pilot_f.glb`, picked in Me > Demo pilot.
+The exercise demos are drawn by three rigged 3D models, `models/pilot_m.glb`, `models/pilot_f.glb` and `models/pilot_b.glb` (anime look), picked in Me > Demo character. `node tests/motion_check.js` checks every move for impossible positions (feet under the floor, hands that cannot reach, jumps, falling over).
 `fig3d.js` (three.js, bundled) loads the model and poses its bones from the same joints `motion.js` already computes, so every
 move works for both. If the phone cannot do WebGL or a model fails to load, the old 2D dummy is drawn instead.
 The bodies come from the MakeHuman base mesh (CC0). The suits, gear and hair are original.
