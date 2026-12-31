@@ -65,9 +65,9 @@ GitHub Pages can take a few minutes to publish a change, so the banner may not a
 - `sw.js`, `manifest.webmanifest`, `icons/`: offline support and home-screen install
 - `vendor/zxing-browser.min.js`: barcode scanner for iPhone (Apache 2.0, see `vendor/ZXING-LICENSE.txt`)
 
-## The 3D pilots
+## The characters
 
-The exercise demos are drawn by three rigged 3D models, `models/pilot_m.glb`, `models/pilot_f.glb` and `models/pilot_b.glb` (anime look), picked in Me > Demo character. `node tests/motion_check.js` checks every move for impossible positions (feet under the floor, hands that cannot reach, jumps, falling over).
+Me > Character switches between the guy (`models/pilot_b.glb`, pictures `art/<name>.jpg`) and the girl (`models/pilot_a.glb`, pictures `art/girl-<name>.jpg`). They draw the exercise demos and fill every card in the app. `node tests/motion_check.js` checks every move for impossible positions (feet under the floor, hands that cannot reach, jumps, falling over).
 `fig3d.js` (three.js, bundled) loads the model and poses its bones from the same joints `motion.js` already computes, so every
 move works for both. If the phone cannot do WebGL or a model fails to load, the old 2D dummy is drawn instead.
-The bodies come from the MakeHuman base mesh (CC0). The suits, gear and hair are original.
+The bodies come from the MakeHuman base mesh (CC0). The clothes, hair and faces are original.

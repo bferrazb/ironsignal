@@ -741,10 +741,10 @@ function drawBell(G, b) {
 /* ---------- skins: how the body is drawn ----------
    A skin gets the joints (P) and pushes depth-sorted draw items. Add a character by adding a function to SKINS. */
 let skin = 'dummy';
-/* ---------- 3D pilots ----------
-   The pilots are real 3D models (models/*.glb) drawn by fig3d.js (three.js). Both load only when first needed.
+/* ---------- 3D characters ----------
+   The guy (pilot_b) and the girl (pilot_a) are real 3D models (models/*.glb) drawn by fig3d.js (three.js). Both load only when first needed.
    Until they are ready, or if the phone cannot do WebGL, the dummy below is drawn instead. */
-const PILOTS = { pilot_m: 'models/pilot_m.glb', pilot_f: 'models/pilot_f.glb', pilot_b: 'models/pilot_b.glb' };
+const PILOTS = { pilot_b: 'models/pilot_b.glb', pilot_a: 'models/pilot_a.glb' };
 const pilot = { script: null, failed: {}, base: new URL('.', (document.currentScript && document.currentScript.src) || location.href).href };
 function loadPilot(name) {
   if (!PILOTS[name] || pilot.failed[name]) return Promise.resolve(false);

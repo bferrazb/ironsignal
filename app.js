@@ -5,7 +5,7 @@
   Network calls go straight from the device to: Open Food Facts (barcodes), USDA FoodData Central
   (food search) and, only if the user adds their own key, the Claude API (meal text parsing).
 */
-const APP_VERSION = '0.8.0';
+const APP_VERSION = '0.9.0';
 const STORE_KEY = 'ironsignal.v1';
 const KCAL_PER_KG = 7700;
 const LB = 2.20462;
@@ -186,7 +186,8 @@ function blank() {
 let state = load();
 pruneLabels();
 save();
-if (!['pilot_f', 'pilot_b'].includes(state.skin)) state.skin = 'pilot_m'; // older saves had a dummy or an astronaut
+state.skin = ['pilot_a', 'pilot_f'].includes(state.skin) ? 'pilot_a' : 'pilot_b'; // Girl or Guy. Older saves had other figures
+delete state.hair;
 delete state.meta.egg;
 setFigureSkin(state.skin);
 /* full labels (extra nutrients, ingredients, allergens) are kept only for today's foods */
@@ -722,20 +723,23 @@ function macroCard(d) {
 }
 /* The one place that decides what today's plan is, what is done, and what counts toward the day.
    Warm-up, stretching, leg strength and anything marked optional never count. Either kettlebell workout fills a kettlebell slot. */
-/* painted card art (art/*.jpg): which picture goes with which kind of task */
-const ART = { kb: 'kettlebell', cal: 'push', warmup: 'push', mobility: 'stretch', legs: 'tkd' };
+/* painted card art: which picture goes with which task. art/<name>.jpg shows the guy, art/girl-<name>.jpg the girl */
+const ART = { kb: 'kettlebell', cal: 'push', warmup: 'push', mobility: 'stretch', legs: 'tkd' }, OWN_ART = { 'mob-bjj': 'stretch-bjj', 'mob-tkd': 'stretch-tkd' };
+const workoutArt = t => OWN_ART[t.id] || ART[t.kind];
 function artOf(x) {
   if (!x) return '';
-  const name = x.kind === 'sport' ? (/taekwondo|tkd/i.test(x.sport || x.name) ? 'tkd' : /bjj|jiu/i.test(x.sport || x.name) ? 'bjj' : '') : ART[x.kind];
+  const name = x.kind === 'sport' ? (/taekwondo|tkd/i.test(x.sport || x.name) ? 'tkd' : /bjj|jiu/i.test(x.sport || x.name) ? 'bjj' : '') : x.t ? workoutArt(x.t) : ART[x.kind];
   return name || '';
 }
-const ART_AT = { water: '100% 14%', supps: '82% 20%', rest: '84% 22%', weigh: '80% 12%', food: '80% 28%', push: '72% 35%', kettlebell: '78% 20%', bjj: '80% 22%', tkd: '72% 28%', stretch: '76% 30%' }; // where the figure sits in each picture
+const ART_AT = { water: '100% 14%', supps: '82% 20%', rest: '84% 22%', weigh: '80% 12%', food: '80% 28%', push: '72% 35%', kettlebell: '78% 20%', bjj: '80% 22%', tkd: '72% 28%', stretch: '78% 42%', 'stretch-bjj': '78% 26%', 'stretch-tkd': '80% 24%' }; // where the figure sits in each picture
+const GIRL_AT = { water: '96% 20%', supps: '88% 18%', rest: '88% 24%', weigh: '88% 12%', food: '86% 26%', push: '78% 40%', kettlebell: '90% 16%', bjj: '82% 14%', tkd: '88% 14%', stretch: '80% 34%', 'stretch-bjj': '84% 22%', 'stretch-tkd': '86% 18%' };
+const isGirl = () => state.skin === 'pilot_a';
 /* the quest card shows the next task; a day with nothing that counts as training shows the rest-day scene */
 const todayArt = (items, next, sport) => artOf(next || sport) || (items.some(x => x.counts) ? '' : 'rest');
 const KIND_LABEL = { kb: 'Kettlebell', cal: 'Calisthenics', warmup: 'Warm-up', mobility: 'Mobility', legs: 'Leg strength' };
 /* the class card shows today's class if one is planned, otherwise jiu-jitsu */
 const sportArt = () => artOf(planItems(todayStr()).find(x => x.kind === 'sport')) || 'bjj';
-const artBg = name => name ? ` style="background-image:url(art/${name}.jpg);background-position:${ART_AT[name] || '78% 28%'}"` : '';
+const artBg = name => name ? ` style="background-image:url(art/${isGirl() ? 'girl-' : ''}${name}.jpg);background-position:${(isGirl() ? GIRL_AT : ART_AT)[name] || '78% 28%'}"` : '';
 /* day 1 is the first day anything was logged */
 function dayNumber(d) {
   const first = [state.weights[0]?.date, state.sessions[0]?.date, Object.keys(state.food || {}).sort()[0]].filter(Boolean).sort()[0];
@@ -904,7 +908,7 @@ function viewTrain() {
   <div class="card"><div class="quest">Week</div>${weekStrip()}</div>
   ${notes.length ? `<div class="card"><h2>Progression</h2>${notes.map(n => `<div class="msg ${n.type === 'pain' ? 'warn' : 'good'}">${esc(n.text)}
     ${n.type === 'level' ? `<div style="margin-top:8px"><button class="sm primary" data-act="levelUp" data-ex="${n.ex.id}">Level up</button></div>` : ''}</div>`).join('')}</div>` : ''}
-  ${workouts().map(t => { const done = isDone(todayStr(), t.id); return `<div class="card art tall"${artBg(ART[t.kind])}>
+  ${workouts().map(t => { const done = isDone(todayStr(), t.id); return `<div class="card art tall"${artBg(workoutArt(t))}>
     <div class="quest">${KIND_LABEL[t.kind] || 'Workout'}${done ? ' · cleared' : ''}</div>
     <div class="row between"><div class="grow"><h2 style="margin:0">${esc(t.name)}${done ? ` <span class="tag good">${I.check}done today</span>` : ''}</h2>
       <div class="small">${t.exercises.length} exercises${t.kind === 'kb' || t.kind === 'cal' ? ` · ${t.rounds} rounds` : ''}</div></div>
@@ -1157,7 +1161,7 @@ function viewMe() {
     <div class="item"><div class="grow"><div class="name">Workouts</div><div class="small">Exercises, reps, rounds, kettlebells</div></div><button class="sm" data-act="sheetTemplates">Edit</button></div>
     <div class="item"><div class="grow"><div class="name">Supplements</div><div class="small">${state.supplements.length} on your checklist</div></div><button class="sm" data-act="sheetSupps">Edit</button></div>
     <div class="item"><div class="grow"><div class="name">Food lookup keys</div><div class="small">USDA key${state.keys.usda ? ' set' : ': using demo key'}${state.keys.anthropic ? ' · Claude on' : ''}</div></div><button class="sm" data-act="sheetKeys">Edit</button></div>
-    <div class="item"><div class="grow"><div class="name">Demo character</div><div class="small">Who shows you the exercises</div></div><div class="row" style="gap:6px"><button class="sm ${state.skin === 'pilot_m' ? 'primary' : ''}" data-act="pilot" data-v="pilot_m">Guy</button><button class="sm ${state.skin === 'pilot_f' ? 'primary' : ''}" data-act="pilot" data-v="pilot_f">Girl</button><button class="sm ${state.skin === 'pilot_b' ? 'primary' : ''}" data-act="pilot" data-v="pilot_b">Anime</button></div></div>
+    <div class="item"><div class="grow"><div class="name">Character</div><div class="small">Shows the exercises and fills the pictures</div></div><div class="row" style="gap:6px"><button class="sm ${state.skin === 'pilot_b' ? 'primary' : ''}" data-act="pilot" data-v="pilot_b">Guy</button><button class="sm ${state.skin === 'pilot_a' ? 'primary' : ''}" data-act="pilot" data-v="pilot_a">Girl</button></div></div>
   </div></div>
   <div class="card"><div class="quest">Backup</div><h2>Data</h2>
     <p class="small">All your data is stored only in this browser on this device. Nobody else can see it, including whoever shared this app with you. Back it up now and then.${state.meta.lastBackup ? ` Last backup: ${fmtDay(state.meta.lastBackup)}.` : ''}</p>
